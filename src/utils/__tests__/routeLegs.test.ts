@@ -3,6 +3,7 @@ import type { NavigationStep, Waypoint } from '../../types';
 import {
   bearingDegrees,
   computeArrivalTimes,
+  computeLegLabels,
   computeRouteLegs,
   computeTurnArrows,
   dropArrowsNearStops,
@@ -178,5 +179,15 @@ describe('dropArrowsNearStops', () => {
 
   it('keeps every arrow when there are no stops', () => {
     expect(dropArrowsNearStops(arrows, [])).toEqual(arrows);
+  });
+});
+describe('computeLegLabels', () => {
+  it('formats metres and minutes, and marks estimates', () => {
+    const labels = computeLegLabels([
+      { fromIndex: 0, toIndex: 1, distance: 819, duration: 540, midpoint: [149.4, -35.2], approximate: false },
+      { fromIndex: 1, toIndex: 2, distance: 2300, duration: 1620, midpoint: [149.5, -35.3], approximate: true },
+    ]);
+    expect(labels[0]).toEqual({ location: [149.4, -35.2], text: '819m · 9m' });
+    expect(labels[1]).toEqual({ location: [149.5, -35.3], text: '~2.3km · 27m' });
   });
 });
