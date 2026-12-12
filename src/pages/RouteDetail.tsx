@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { QRCodeCanvas } from 'qrcode.react';
 import { useRoutes } from '../hooks';
 import { useTileCache } from '../hooks/useTileCache';
 import { useAuth } from '../context';
@@ -193,6 +194,34 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       console.error('Failed to save route status change:', err);
       alert('Failed to update route status. Please try again.');
       // Revert local state on error
+      setRoute(route);
+    }
+  };
+
+  /**
+   * Undo a run that was started or ended by mistake. Clears the run's start,
+   * end and duration so it behaves like a fresh route at the chosen stage.
+   */
+  const resetRun = async (target: 'draft' | 'published') => {
+    if (!route) return;
+    const label = target === 'draft' ? 'draft' : 'published';
+    if (!window.confirm(
+      `Reset this run to ${label}? Its start time, end time and duration will be cleared.`
+    )) return;
+
+    const updatedRoute: Route = {
+      ...route,
+      status: target,
+      startedAt: '',
+      completedAt: '',
+      actualDuration: 0,
+    };
+    setRoute(updatedRoute);
+    try {
+      await saveRoute(updatedRoute);
+    } catch (err) {
+      console.error('Failed to reset run:', err);
+      alert('Failed to reset the run. Please try again.');
       setRoute(route);
     }
   };
@@ -771,6 +800,50 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
             gap: '0.75rem',
             flexWrap: 'wrap',
           }}>
+            {/* Draft: QR code for the public page, and a preview before publishing */}
+            {route.status === 'draft' && (
+              <div style={{
+                flex: '1 1 100%',
+                display: 'flex',
+                gap: '1rem',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                background: 'white',
+                border: `1px solid ${COLORS.neutral700}`,
+                borderRadius: FLOATING_PANEL.borderRadius.button,
+                padding: '0.75rem',
+              }}>
+                <div style={{ background: 'white', padding: '6px', borderRadius: '6px' }}>
+                  <QRCodeCanvas
+                    value={route.shareableLink || `${window.location.origin}/track/${route.id}`}
+                    size={120}
+                    includeMargin={false}
+                  />
+                </div>
+                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Public page QR code</div>
+                  <div style={{ fontSize: '0.8rem', color: COLORS.neutral700, margin: '0.25rem 0 0.5rem' }}>
+                    Scanning works once the run is published. Before that, the public page shows “not found”.
+                  </div>
+                  <button
+                    onClick={() => navigate(`/routes/${route.id}/preview`)}
+                    style={{
+                      padding: '0.5rem 0.9rem',
+                      background: 'white',
+                      color: COLORS.neutral800,
+                      border: `1px solid ${COLORS.neutral700}`,
+                      borderRadius: FLOATING_PANEL.borderRadius.button,
+                      fontSize: '0.875rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    👁 Preview public page
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Status Change Buttons */}
             {route.status === 'draft' && (
               <button
@@ -800,6 +873,45 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 above (which opens the navigator, where tracking actually
                 begins) — no separate "start" action here, so there's only
                 ever one path to going live. */}
+
+            {(route.status === 'active' || route.status === 'completed') && (
+              <>
+                <button
+                  onClick={() => resetRun('published')}
+                  style={{
+                    flex: 1,
+                    minWidth: '140px',
+                    padding: '0.75rem 1rem',
+                    background: 'white',
+                    color: COLORS.neutral800,
+                    border: `1px solid ${COLORS.neutral700}`,
+                    borderRadius: FLOATING_PANEL.borderRadius.button,
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ↩ Reset to Published
+                </button>
+                <button
+                  onClick={() => resetRun('draft')}
+                  style={{
+                    flex: 1,
+                    minWidth: '140px',
+                    padding: '0.75rem 1rem',
+                    background: 'white',
+                    color: COLORS.neutral800,
+                    border: `1px solid ${COLORS.neutral700}`,
+                    borderRadius: FLOATING_PANEL.borderRadius.button,
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ↩ Reset to Draft
+                </button>
+              </>
+            )}
 
             {route.status === 'active' && (
               <button

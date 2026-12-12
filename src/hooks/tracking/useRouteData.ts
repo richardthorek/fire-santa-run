@@ -9,13 +9,17 @@ import { DEMO_ROUTE } from '../../utils/demoRoute';
  * Otherwise the route comes from the public, unauthenticated lookup. The page is
  * mounted with key={routeId} and `demo` is fixed per mount, so nothing resets.
  */
-export function useRouteData(routeId: string, demo: boolean) {
-  const [route, setRoute] = useState<Route | null>(() => (demo ? DEMO_ROUTE : null));
-  const [loading, setLoading] = useState(!demo);
+export function useRouteData(routeId: string, demo: boolean, previewRoute?: Route) {
+  const [route, setRoute] = useState<Route | null>(() => (
+    previewRoute ?? (demo ? DEMO_ROUTE : null)
+  ));
+  const [loading, setLoading] = useState(!demo && !previewRoute);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo) return;
+    // Preview renders the organiser's own (possibly draft) route, so it must
+    // not hit the public lookup, which only returns published routes.
+    if (demo || previewRoute) return;
     storageAdapter
       .getPublicRoute(routeId)
       .then((r) => {
@@ -33,7 +37,7 @@ export function useRouteData(routeId: string, demo: boolean) {
       .finally(() => {
         setLoading(false);
       });
-  }, [routeId, demo]);
+  }, [routeId, demo, previewRoute]);
 
   return { route, setRoute, loading, error };
 }

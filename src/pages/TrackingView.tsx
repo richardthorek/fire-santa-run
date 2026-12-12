@@ -33,7 +33,7 @@ import {
   TrackingSpotCard,
 } from './tracking';
 import mapboxgl from 'mapbox-gl';
-import type { LocationBroadcast } from '../types';
+import type { LocationBroadcast, Route } from '../types';
 import type { RouteUpdateMessage } from '../types';
 import { isLocationStale, minutesSinceUpdate, isNewerBroadcast } from '../utils/trackingStatus';
 import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime } from '../utils/countdown';
@@ -44,10 +44,16 @@ export interface TrackingViewProps {
   routeId: string;
   /** Simulated demo run: baked-in route + scripted Santa, no backend. */
   demo?: boolean;
+  /** The organiser's own route, shown as the public page before it is published. */
+  previewRoute?: Route;
 }
 
-export function TrackingView({ routeId, demo = false }: TrackingViewProps) {
-  const { route, setRoute, loading, error } = useRouteData(routeId, demo);
+export function TrackingView({ routeId, demo = false, previewRoute }: TrackingViewProps) {
+  // Preview shows the organiser's own route before it is published. It has no
+  // live feed, so the live features are off, as in demo mode, but nothing is simulated.
+  const preview = !!previewRoute;
+  const offline = demo || preview;
+  const { route, setRoute, loading, error } = useRouteData(routeId, demo, previewRoute);
   const [currentLocation, setCurrentLocation] = useState<LocationBroadcast | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   // Highest waypoint index Santa has passed, from live broadcasts — lets the
@@ -109,7 +115,7 @@ export function TrackingView({ routeId, demo = false }: TrackingViewProps) {
   // final render. Only meaningful once we've heard from him at least once,
   // and not once the run has actually finished.
   const isSignalStale =
-    !demo &&
+    !offline &&
     route?.status !== 'completed' &&
     !!currentLocation &&
     isLocationStale(lastLocationUpdateAt, nowTick);
@@ -237,10 +243,10 @@ export function TrackingView({ routeId, demo = false }: TrackingViewProps) {
     role: 'viewer',
     onLocationUpdate: handleLocationUpdate,
     onRouteUpdate: handleRouteUpdate,
-    enabled: !demo,
+    enabled: !offline,
   });
   const { isConnected, isConnecting, error: connectionError, viewerCount, runStatus, runStatusMessage } = webPubSub;
-  const isReconnecting = useIsReconnecting(webPubSub, demo);
+  const isReconnecting = useIsReconnecting(webPubSub, offline);
 
   useDemoSimulator({
     demo,
@@ -251,19 +257,19 @@ export function TrackingView({ routeId, demo = false }: TrackingViewProps) {
   });
 
   // Presentation state for demo mode: the "connection" is the local simulator.
-  const effectiveConnected = demo ? true : isConnected;
-  const effectiveViewerCount = demo ? 12 : viewerCount;
+  const effectiveConnected = demo ? true : preview ? false : isConnected;
+  const effectiveViewerCount = demo ? 12 : preview ? 0 : viewerCount;
 
   // Reverse-geocode Santa's current position to get street name / suburb
   const { street, suburb } = useReverseGeocode(currentLocation?.location ?? null);
 
   const runEnded =
     route?.status === 'completed' || runStatus === 'completed' || runStatus === 'aborted';
-  const pinSharingOffered = useViewerPinSharing({ demo, routeId, viewerPin, shareWaiting, runEnded, viewerPinId });
+  const pinSharingOffered = useViewerPinSharing({ demo: offline, routeId, viewerPin, shareWaiting, runEnded, viewerPinId });
 
-  const minutesRunLate = useRunLateStatus({ demo, route, currentLocation, countdownComplete, runTimeZone });
+  const minutesRunLate = useRunLateStatus({ demo: offline, route, currentLocation, countdownComplete, runTimeZone });
 
-  useRouteStatusPolling({ routeId, demo, countdownComplete, currentLocation, route, setRoute });
+  useRouteStatusPolling({ routeId, demo: offline, countdownComplete, currentLocation, route, setRoute });
 
   const resumeFollowing = useCallback(() => {
     isFollowingRef.current = true;
@@ -597,6 +603,25 @@ export function TrackingView({ routeId, demo = false }: TrackingViewProps) {
               onShare={() => setShowShareModal(true)}
             />
 
+
+            {preview && (
+              <div
+                role="status"
+                style={{
+                  marginTop: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  backgroundColor: 'rgba(255, 230, 0, 0.15)',
+                  borderRadius: 'var(--border-radius-xs)',
+                  borderLeft: '4px solid var(--summer-gold)',
+                  fontSize: '0.875rem',
+                  color: 'var(--neutral-900)',
+                }}
+              >
+                <strong>Preview only.</strong> This is how the public page will look once
+                the run is published. Nobody else can see it yet, and live tracking starts
+                when you go live.
+              </div>
+            )}
 
             {/* Demo mode: label the simulation and convert interested crews */}
             {demo && (
