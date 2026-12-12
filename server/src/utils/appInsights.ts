@@ -21,7 +21,9 @@
  * in `docker logs` / Container Apps console logs, just not in App Insights).
  */
 
-import appInsights from 'applicationinsights';
+// applicationinsights v3 has no default export; use the namespace import.
+// All configuration must happen before start() (v3 ignores later changes).
+import * as appInsights from 'applicationinsights';
 
 let started = false;
 
@@ -37,6 +39,7 @@ export function initAppInsights(): void {
       // ingestion path.
       .setAutoCollectConsole(true, true)
       .setAutoCollectExceptions(true)
+      // v3 typings require both arguments; collectExtendedMetrics is a no-op in v3.
       .setAutoCollectPerformance(false, false)
       .setAutoCollectDependencies(false)
       .setSendLiveMetrics(false)
