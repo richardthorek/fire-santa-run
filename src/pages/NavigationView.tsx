@@ -6,6 +6,8 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useNavigation, useRoutes, useLocationBroadcast, useMediaSession, useSessionExpiry, useSessionKeepAlive } from '../hooks';
+import { useUndoableAction } from '../hooks/useUndoableAction';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useWakeLock } from '../utils/wakeLock';
 import { voiceService } from '../utils/voice';
 import { NavigationHeader } from '../components/NavigationHeader';
@@ -86,7 +88,6 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     startNavigation,
     stopNavigation,
     completeWaypoint,
-    skipToNextWaypoint,
     reroute,
     dismissOffRouteBanner,
   } = useNavigation({
@@ -253,9 +254,46 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     }
   }, [navigationState.nextWaypoint, completeWaypoint]);
 
+  // Skip with undo: the skip is held for a few seconds with an "Undo" notice
+  // and only then completes the stop (saved + broadcast). Committing by id
+  // means a stop marked Arrived meanwhile isn't double-skipped: completing an
+  // already-completed stop is a no-op in the hook.
+  const commitSkip = useCallback((waypointId: string) => {
+    completeWaypoint(waypointId);
+  }, [completeWaypoint]);
+  const skipUndo = useUndoableAction<string>(commitSkip);
+  const scheduleSkip = skipUndo.schedule;
   const handleSkipToNext = useCallback(() => {
-    skipToNextWaypoint();
-  }, [skipToNextWaypoint]);
+    if (navigationState.nextWaypoint) {
+      scheduleSkip(navigationState.nextWaypoint.id);
+    }
+  }, [navigationState.nextWaypoint, scheduleSkip]);
+  const pendingSkipWaypoint =
+    skipUndo.pending !== null && !navigationState.completedWaypointIds.includes(skipUndo.pending)
+      ? updatedRoute.waypoints.find(wp => wp.id === skipUndo.pending) ?? null
+      : null;
+  const pendingSkipName = pendingSkipWaypoint
+    ? pendingSkipWaypoint.name || pendingSkipWaypoint.address || `stop ${pendingSkipWaypoint.order}`
+    : null;
+
+  // Layout: on phones the control rail is a row under the turn banner; on
+  // wider screens it is a column to the right of the banner stack. Either
+  // way header, banners, paused pill and rail share one flow layout, so none
+  // of them can overlap.
+  const isNarrow = useMediaQuery('(max-width: 640px)');
+  // Callback ref: the overlay only mounts once the first GPS fix arrives.
+  const [topOverlayEl, setTopOverlayEl] = useState<HTMLDivElement | null>(null);
+  const [topOverlayBottom, setTopOverlayBottom] = useState<number | null>(null);
+  useEffect(() => {
+    if (!topOverlayEl || typeof ResizeObserver === 'undefined') return;
+    // Measured inside the observer callback (it fires once on observe), so
+    // the Re-centre button always sits just below the header/banners/rail.
+    const observer = new ResizeObserver(() => {
+      setTopOverlayBottom(topOverlayEl.offsetTop + topOverlayEl.offsetHeight);
+    });
+    observer.observe(topOverlayEl);
+    return () => observer.disconnect();
+  }, [topOverlayEl]);
 
   // Determine if waypoint can be completed (within 100m)
   const canCompleteWaypoint =
@@ -381,6 +419,98 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   // small strip under the header, not a blocking screen.
   const showWeakGpsStrip = locationError !== null && !showBlockingLocationError;
 
+  // Banner stack — paused pill, weak GPS, off-route, broadcast health; one
+  // column under the turn banner.
+  const bannerStack = (
+    <div style={bannerStackStyles.stack}>
+      {/* Paused indicator for the operator, so it's obvious viewers see a hold. */}
+      {isPaused && (
+        <div role="status" aria-live="polite" style={bannerStackStyles.pausedPill}>
+          Paused — viewers see “back shortly”
+        </div>
+      )}
+      {showWeakGpsStrip && (
+        <div role="status" aria-live="polite" style={bannerStackStyles.weakGpsStrip}>
+          <span aria-hidden="true">📡</span>
+          Weak GPS signal — using last known position
+        </div>
+      )}
+      <OffRouteBanner
+        isVisible={navigationState.showOffRouteBanner}
+        isRerouting={navigationState.isRerouting}
+        onReroute={reroute}
+        onDismiss={dismissOffRouteBanner}
+      />
+      <BroadcastHealthBanner
+        broadcastHealth={broadcastHealth}
+        lastSuccessfulBroadcastAt={lastSuccessfulBroadcastAt}
+      />
+    </div>
+  );
+
+  // Control rail — voice / keep-screen-on / pause / emergency-stop, each
+  // with a caption. A row on phones, a column on wider screens.
+  const controlRail = (
+    <div style={isNarrow ? controlRailStyles.row : controlRailStyles.column}>
+      <div style={controlRailStyles.item}>
+        <button
+          onClick={handleToggleVoice}
+          style={controlRailStyles.button}
+          aria-label={voiceEnabled ? 'Disable voice' : 'Enable voice'}
+        >
+          {voiceEnabled ? <Volume2 size={24} aria-hidden="true" /> : <VolumeX size={24} aria-hidden="true" />}
+        </button>
+        <span style={controlRailStyles.caption} aria-hidden="true">{voiceEnabled ? 'Voice on' : 'Voice off'}</span>
+      </div>
+
+      {wakeLockSupported ? (
+        <div style={controlRailStyles.item}>
+          <button
+            onClick={() => setKeepScreenOn(!keepScreenOn)}
+            style={{
+              ...controlRailStyles.button,
+              ...(keepScreenOn ? controlRailStyles.activeGold : null),
+            }}
+            aria-label={keepScreenOn ? 'Disable keep screen on' : 'Enable keep screen on'}
+            aria-pressed={keepScreenOn}
+          >
+            {keepScreenOn ? <Sun size={24} aria-hidden="true" /> : <Moon size={24} aria-hidden="true" />}
+          </button>
+          <span style={controlRailStyles.caption} aria-hidden="true">Screen on</span>
+        </div>
+      ) : (
+        <div style={controlRailStyles.warningPill}>⚠️ Keep screen on manually</div>
+      )}
+
+      <div style={controlRailStyles.item}>
+        <button
+          onClick={handleTogglePause}
+          style={{
+            ...controlRailStyles.button,
+            ...(isPaused ? controlRailStyles.activeGreen : null),
+          }}
+          aria-label={isPaused ? 'Resume run for viewers' : 'Pause run for viewers'}
+          aria-pressed={isPaused}
+        >
+          {isPaused ? <Play size={24} aria-hidden="true" /> : <Pause size={24} aria-hidden="true" />}
+        </button>
+        <span style={controlRailStyles.caption} aria-hidden="true">{isPaused ? 'Resume' : 'Pause'}</span>
+      </div>
+
+      {/* Emergency stop sits apart from pause so a thumb can't hit it by mistake. */}
+      <div style={{ ...controlRailStyles.item, ...(isNarrow ? controlRailStyles.emergencyRowGap : controlRailStyles.emergencyColumnGap) }}>
+        <HoldToConfirmButton
+          label="Emergency stop: hold for 1.5 seconds to end the run and tell viewers Santa has been called away"
+          onConfirm={handleEmergencyStop}
+          style={{ ...controlRailStyles.button, ...controlRailStyles.emergency }}
+        >
+          <OctagonAlert size={24} aria-hidden="true" />
+        </HoldToConfirmButton>
+        <span style={controlRailStyles.caption} aria-hidden="true">Hold: end</span>
+      </div>
+    </div>
+  );
+
   return (
     <div
       className="full-viewport"
@@ -396,155 +526,67 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
         userPosition={position}
         completedWaypointIds={navigationState.completedWaypointIds}
         viewerCells={viewerCells}
+        recenterTop={topOverlayBottom !== null ? `${topOverlayBottom + 8}px` : undefined}
       />
 
-      {/* Offline Banner — shown whenever the device loses internet connectivity.
-          Map tiles served from cache and location broadcasts are queued
-          by the service worker for replay when the connection returns. */}
-      {!isOnline && (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            backgroundColor: 'rgba(66, 66, 66, 0.95)',
-            backdropFilter: 'blur(8px)',
-            color: 'white',
-            padding: '0.5rem 1rem',
-            textAlign: 'center',
-            fontSize: '0.875rem',
-            fontWeight: 500,
-            zIndex: 1100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '0.5rem',
-          }}
-        >
-          <span aria-hidden="true">📶</span>
-          Offline — navigation continues; location updates will sync when reconnected
-        </div>
-      )}
-
-      {/* Floating Navigation Header */}
-      <NavigationHeader
-        instruction={currentStep?.instruction || navigationState.currentInstruction}
-        distance={navigationState.distanceToNextManeuver}
-        maneuverType={currentStep?.maneuver.type || 'continue'}
-        maneuverModifier={currentStep?.maneuver.modifier}
-        isOffRoute={navigationState.isOffRoute}
-        isRerouting={navigationState.isRerouting}
-      />
-
-      {/* Banner stack — directly under the header, single column so nothing
-          overlaps it. Off-route first, then broadcast health. */}
-      <div style={bannerStackStyles.stack}>
-        {showWeakGpsStrip && (
-          <div role="status" aria-live="polite" style={bannerStackStyles.weakGpsStrip}>
-            <span aria-hidden="true">📡</span>
-            Weak GPS signal — using last known position
+      {/* Top overlay: offline strip, turn banner, then the banner stack and
+          control rail laid out in one flow so nothing overlaps. Clicks pass
+          through the empty parts to the map. */}
+      <div ref={setTopOverlayEl} style={overlayStyles.top}>
+        {/* Offline — shown whenever the device loses internet connectivity.
+            Map tiles served from cache and location broadcasts are queued
+            by the service worker for replay when the connection returns. */}
+        {!isOnline && (
+          <div role="status" aria-live="polite" style={overlayStyles.offline}>
+            <span aria-hidden="true">📶</span>
+            Offline — navigation continues; location updates will sync when reconnected
           </div>
         )}
-        <OffRouteBanner
-          isVisible={navigationState.showOffRouteBanner}
+
+        <NavigationHeader
+          instruction={currentStep?.instruction || navigationState.currentInstruction}
+          distance={navigationState.distanceToNextManeuver}
+          maneuverType={currentStep?.maneuver.type || 'continue'}
+          maneuverModifier={currentStep?.maneuver.modifier}
+          isOffRoute={navigationState.isOffRoute}
           isRerouting={navigationState.isRerouting}
-          onReroute={reroute}
-          onDismiss={dismissOffRouteBanner}
         />
-        <BroadcastHealthBanner
-          broadcastHealth={broadcastHealth}
-          lastSuccessfulBroadcastAt={lastSuccessfulBroadcastAt}
-        />
-      </div>
 
-      {/* Control rail — voice / keep-screen-on / pause / emergency-stop, one
-          column so nothing overlaps the header or each other. */}
-      <div style={controlRailStyles.rail}>
-        <div style={controlRailStyles.item}>
-          <button
-            onClick={handleToggleVoice}
-            style={controlRailStyles.button}
-            aria-label={voiceEnabled ? 'Disable voice' : 'Enable voice'}
-          >
-            {voiceEnabled ? <Volume2 size={24} aria-hidden="true" /> : <VolumeX size={24} aria-hidden="true" />}
-          </button>
-          <span style={controlRailStyles.caption} aria-hidden="true">{voiceEnabled ? 'Voice on' : 'Voice off'}</span>
-        </div>
-
-        {wakeLockSupported ? (
-          <div style={controlRailStyles.item}>
-            <button
-              onClick={() => setKeepScreenOn(!keepScreenOn)}
-              style={{
-                ...controlRailStyles.button,
-                backgroundColor: keepScreenOn ? 'rgba(251, 192, 45, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-              }}
-              aria-label={keepScreenOn ? 'Disable keep screen on' : 'Enable keep screen on'}
-              aria-pressed={keepScreenOn}
-            >
-              {keepScreenOn ? <Sun size={24} aria-hidden="true" /> : <Moon size={24} aria-hidden="true" />}
-            </button>
-            <span style={controlRailStyles.caption} aria-hidden="true">Screen on</span>
-          </div>
+        {isNarrow ? (
+          <>
+            {controlRail}
+            {bannerStack}
+          </>
         ) : (
-          <div style={controlRailStyles.warningPill}>⚠️ Keep screen on manually</div>
+          <div style={overlayStyles.wideRow}>
+            <div style={{ flex: 1, minWidth: 0 }}>{bannerStack}</div>
+            {controlRail}
+          </div>
         )}
-
-        <div style={controlRailStyles.item}>
-          <button
-            onClick={handleTogglePause}
-            style={{
-              ...controlRailStyles.button,
-              backgroundColor: isPaused ? 'rgba(67, 160, 71, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-            }}
-            aria-label={isPaused ? 'Resume run for viewers' : 'Pause run for viewers'}
-            aria-pressed={isPaused}
-          >
-            {isPaused ? <Play size={24} aria-hidden="true" /> : <Pause size={24} aria-hidden="true" />}
-          </button>
-          <span style={controlRailStyles.caption} aria-hidden="true">{isPaused ? 'Resume' : 'Pause'}</span>
-        </div>
-
-        <div style={{ ...controlRailStyles.item, marginTop: '1.25rem' }}>
-          <HoldToConfirmButton
-            label="Emergency stop: hold for 1.5 seconds to end the run and tell viewers Santa has been called away"
-            onConfirm={handleEmergencyStop}
-            style={{ ...controlRailStyles.button, ...controlRailStyles.emergency }}
-          >
-            <OctagonAlert size={24} aria-hidden="true" />
-          </HoldToConfirmButton>
-          <span style={controlRailStyles.caption} aria-hidden="true">Hold: end</span>
-        </div>
       </div>
 
-      {/* Paused indicator for the operator, so it's obvious viewers see a hold. */}
-      {isPaused && (
-        <div role="status" aria-live="polite" style={bannerStackStyles.pausedPill}>
-          Paused — viewers see “back shortly”
-        </div>
-      )}
-
-      {/* Floating Bottom Panel */}
-      <NavigationPanel
-        nextWaypoint={navigationState.nextWaypoint}
-        distanceToWaypoint={navigationState.distanceToNextWaypoint}
-        eta={navigationState.etaToNextWaypoint}
-        scheduleVarianceMinutes={navigationState.scheduleVarianceMinutes}
-        routeProgress={navigationState.routeProgress}
-        canCompleteWaypoint={canCompleteWaypoint || false}
-        onCompleteWaypoint={handleCompleteWaypoint}
-        onSkipToNext={handleSkipToNext}
-        onStopNavigation={handleStopNavigation}
-        completedWaypoints={navigationState.completedWaypointIds.length}
-        totalWaypoints={updatedRoute.waypoints.length}
-        waypoints={updatedRoute.waypoints}
-        viewerCount={viewerCount}
-        waitingCount={viewerPins?.total ?? null}
-        rerouteCount={navigationState.rerouteCount}
-      />
+      {/* Bottom panel */}
+      <div style={overlayStyles.bottom}>
+        <NavigationPanel
+          nextWaypoint={navigationState.nextWaypoint}
+          distanceToWaypoint={navigationState.distanceToNextWaypoint}
+          eta={navigationState.etaToNextWaypoint}
+          scheduleVarianceMinutes={navigationState.scheduleVarianceMinutes}
+          routeProgress={navigationState.routeProgress}
+          canCompleteWaypoint={canCompleteWaypoint || false}
+          onCompleteWaypoint={handleCompleteWaypoint}
+          onSkipToNext={handleSkipToNext}
+          onStopNavigation={handleStopNavigation}
+          completedWaypoints={navigationState.completedWaypointIds.length}
+          totalWaypoints={updatedRoute.waypoints.length}
+          waypoints={updatedRoute.waypoints}
+          viewerCount={viewerCount}
+          waitingCount={viewerPins?.total ?? null}
+          rerouteCount={navigationState.rerouteCount}
+          pendingSkipName={pendingSkipName}
+          onUndoSkip={skipUndo.undo}
+        />
+      </div>
     </div>
   );
 }
@@ -635,20 +677,68 @@ const screenStyles: Record<string, React.CSSProperties> = {
   },
 };
 
-// Below the header (which sits at top: 1rem with an ~80px content area plus
-// padding — roughly 8rem of clearance) so banners never sit under it.
-const BANNER_STACK_TOP = '8rem';
+// Night palette for the on-map controls (local, so the app-wide colour
+// tokens in index.css stay as they are). Matches NavigationPanel.
+const NIGHT_CONTROL = {
+  surface: 'rgba(17, 21, 27, 0.92)',
+  border: '#3A4552',
+  text: '#F5F7FA',
+} as const;
 
-const bannerStackStyles: Record<string, React.CSSProperties> = {
-  stack: {
+const EDGE = '1rem';
+
+// Top and bottom overlays. The top one is a single flex column (offline strip,
+// turn banner, banners + control rail) so its parts stack instead of each
+// being pinned to the same hard-coded top offset.
+const overlayStyles: Record<string, React.CSSProperties> = {
+  top: {
     position: 'absolute',
-    top: BANNER_STACK_TOP,
-    left: '1rem',
-    right: '1rem',
+    top: EDGE,
+    left: EDGE,
+    right: EDGE,
     zIndex: Z_INDEX.errorMessage,
     display: 'flex',
     flexDirection: 'column',
     gap: '0.5rem',
+    // Let map gestures through the gaps; children opt back in.
+    pointerEvents: 'none',
+  },
+  wideRow: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '0.75rem',
+  },
+  offline: {
+    pointerEvents: 'auto',
+    backgroundColor: NIGHT_CONTROL.surface,
+    border: `1px solid ${NIGHT_CONTROL.border}`,
+    borderRadius: 'var(--border-radius-sm)',
+    color: NIGHT_CONTROL.text,
+    padding: '0.5rem 0.875rem',
+    textAlign: 'center',
+    fontSize: '0.875rem',
+    fontWeight: 600,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '0.5rem',
+  },
+  bottom: {
+    position: 'absolute',
+    bottom: EDGE,
+    left: EDGE,
+    right: EDGE,
+    zIndex: Z_INDEX.floatingPanel,
+  },
+};
+
+const bannerStackStyles: Record<string, React.CSSProperties> = {
+  stack: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: '0.5rem',
+    pointerEvents: 'auto',
   },
   weakGpsStrip: {
     backgroundColor: 'var(--surface-warning)',
@@ -663,34 +753,34 @@ const bannerStackStyles: Record<string, React.CSSProperties> = {
     boxShadow: 'var(--ui-shadow-soft)',
   },
   pausedPill: {
-    position: 'absolute',
-    top: BANNER_STACK_TOP,
-    left: '1rem',
+    alignSelf: 'flex-start',
     backgroundColor: 'rgba(255, 167, 38, 0.97)',
     color: '#3E2723',
     padding: '0.4rem 0.9rem',
     borderRadius: '999px',
-    fontSize: '0.8rem',
+    fontSize: '0.8125rem',
     fontWeight: 700,
-    zIndex: Z_INDEX.floatingButton,
     boxShadow: 'var(--ui-shadow)',
   },
 };
 
-// A single right-side column, starting below the header, so the voice /
-// screen / pause / stop controls never overlap the header or each other
-// (they previously sat at separate hard-coded top offsets that collided at
-// small screen heights).
 const controlRailStyles: Record<string, React.CSSProperties> = {
-  rail: {
-    position: 'absolute',
-    top: BANNER_STACK_TOP,
-    right: '1rem',
-    zIndex: Z_INDEX.floatingButton,
+  // Phones: a row under the turn banner (a column down the right edge ran
+  // into the bottom panel on short screens).
+  row: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '0.75rem',
+    pointerEvents: 'auto',
+  },
+  // Wider screens: a column beside the banner stack.
+  column: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: '0.75rem',
+    gap: '0.625rem',
+    flexShrink: 0,
+    pointerEvents: 'auto',
   },
   // Each control has a visible caption underneath, so nobody has to guess
   // what an unlabelled circle does on the move.
@@ -699,28 +789,43 @@ const controlRailStyles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     alignItems: 'center',
     gap: '0.25rem',
+    minWidth: TOUCH_TARGET.recommended,
   },
   caption: {
     fontSize: '0.75rem',
     fontWeight: 700,
     color: 'white',
-    textShadow: '0 1px 3px rgba(0,0,0,0.7)',
+    textShadow: '0 1px 3px rgba(0,0,0,0.9)',
     whiteSpace: 'nowrap',
   },
-  // Emergency stop sits apart from pause so a thumb can't hit it by mistake.
+  // Emergency stop sits apart from pause so a thumb can't hit it by mistake:
+  // pushed to the far end of the row, or spaced down the column.
+  emergencyRowGap: { marginLeft: 'auto' },
+  emergencyColumnGap: { marginTop: '1rem' },
   emergency: {
     backgroundColor: 'var(--santa-red)',
     color: 'white',
+    border: '2px solid rgba(255,255,255,0.85)',
+  },
+  activeGold: {
+    backgroundColor: '#FBC02D',
+    color: '#1A1205',
+    borderColor: '#FBC02D',
+  },
+  activeGreen: {
+    backgroundColor: '#2E7D32',
+    color: 'white',
+    borderColor: '#81C784',
   },
   button: {
     width: TOUCH_TARGET.recommended,
     height: TOUCH_TARGET.recommended,
+    padding: 0,
     borderRadius: '50%',
-    border: 'none',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    // Explicit: the global `button` rule sets white text, which made these
-    // icons (stroke=currentColor) invisible on the white rail buttons.
-    color: 'var(--ink)',
+    border: `1px solid ${NIGHT_CONTROL.border}`,
+    backgroundColor: NIGHT_CONTROL.surface,
+    // Explicit: icons are stroke=currentColor.
+    color: NIGHT_CONTROL.text,
     backdropFilter: 'blur(10px)',
     boxShadow: 'var(--ui-shadow)',
     cursor: 'pointer',
@@ -730,13 +835,14 @@ const controlRailStyles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
   },
   warningPill: {
-    maxWidth: '108px',
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    backdropFilter: 'blur(10px)',
-    color: 'white',
-    padding: '0.5rem 0.6rem',
+    maxWidth: '96px',
+    backgroundColor: NIGHT_CONTROL.surface,
+    border: `1px solid ${NIGHT_CONTROL.border}`,
+    color: NIGHT_CONTROL.text,
+    padding: '0.4rem 0.5rem',
     borderRadius: 'var(--border-radius-sm)',
-    fontSize: '0.7rem',
+    fontSize: '0.75rem',
+    fontWeight: 600,
     textAlign: 'center',
     boxShadow: 'var(--ui-shadow)',
   },

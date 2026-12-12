@@ -4,6 +4,7 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import { MAPBOX_CONFIG, DEFAULT_CENTER, DEFAULT_MAP_STYLE } from '../config/mapbox';
 import type { Waypoint } from '../types';
 import { escapeHtml } from '../utils/htmlEscape';
+import type { TurnArrow } from '../utils/routeLegs';
 
 // Import Mapbox token from config
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
@@ -28,6 +29,47 @@ export interface MapViewProps {
     coordinates: [number, number];
     name: string;
   };
+  /**
+   * 'festive' (default) draws the candy-cane line. 'overview' draws one
+   * plain dark line for the organiser's route overview.
+   */
+  routeStyle?: 'festive' | 'overview';
+  /** Direction arrows drawn on the route line (overview style only). */
+  turnArrows?: TurnArrow[];
+  /** Small text labels on the map, e.g. per-leg distance and time. */
+  legLabels?: { position: [number, number]; text: string }[];
+}
+
+/** Route line colour for the overview: dark slate, reads on the light basemap. */
+const OVERVIEW_LINE_COLOR = '#334155';
+const ROUTE_LAYER_IDS = ['route-turn-arrows', 'route-stripes', 'route-base', 'route-glow', 'route-line'];
+const ARROW_IMAGE_ID = 'route-chevron';
+
+/** A small dark disc with a white chevron pointing up (north). */
+function createChevronImage(): ImageData | null {
+  if (typeof document === 'undefined') return null;
+  const size = 40; // drawn at 2x, added with pixelRatio 2
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = OVERVIEW_LINE_COLOR;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(size * 0.3, size * 0.6);
+  ctx.lineTo(size * 0.5, size * 0.38);
+  ctx.lineTo(size * 0.7, size * 0.6);
+  ctx.stroke();
+  return ctx.getImageData(0, 0, size, size);
 }
 
 /**
@@ -46,6 +88,9 @@ export function MapView({
   autoZoom = true,
   fitBoundsPadding = 50,
   brigadeStation,
+  routeStyle = 'festive',
+  turnArrows,
+  legLabels,
 }: MapViewProps) {
   // Latest click handler, read by the map's one-time click listener.
   const onMapClickRef = useRef(onMapClick);
@@ -56,6 +101,7 @@ export function MapView({
   const map = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const brigadeMarkerRef = useRef<mapboxgl.Marker | null>(null);
+  const legLabelMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapLoaded, setMapLoaded] = useState(false);
 
   // Initialize map
@@ -240,22 +286,69 @@ export function MapView({
     }
   }, [brigadeStation, mapLoaded]);
 
-  // Update route polyline with candy cane styling
+  // Update route polyline: candy cane (festive) or a plain line (overview)
   useEffect(() => {
     if (!map.current || !mapLoaded) return;
 
     const sourceId = 'route';
+    const arrowSourceId = 'route-turn-arrows';
     const glowLayerId = 'route-glow';
     const baseLayerId = 'route-base';
     const stripesLayerId = 'route-stripes';
 
     // Remove existing layers
-    if (map.current.getLayer(stripesLayerId)) map.current.removeLayer(stripesLayerId);
-    if (map.current.getLayer(baseLayerId)) map.current.removeLayer(baseLayerId);
-    if (map.current.getLayer(glowLayerId)) map.current.removeLayer(glowLayerId);
+    ROUTE_LAYER_IDS.forEach((id) => {
+      if (map.current!.getLayer(id)) map.current!.removeLayer(id);
+    });
+    if (map.current.getSource(arrowSourceId)) map.current.removeSource(arrowSourceId);
     if (map.current.getSource(sourceId)) map.current.removeSource(sourceId);
 
-    if (routeGeometry) {
+    if (routeGeometry && routeStyle === 'overview') {
+      map.current.addSource(sourceId, {
+        type: 'geojson',
+        data: { type: 'Feature', properties: {}, geometry: routeGeometry },
+      });
+      map.current.addLayer({
+        id: 'route-line',
+        type: 'line',
+        source: sourceId,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': OVERVIEW_LINE_COLOR, 'line-width': 5, 'line-opacity': 0.9 },
+      });
+
+      if (turnArrows && turnArrows.length > 0) {
+        if (!map.current.hasImage(ARROW_IMAGE_ID)) {
+          const image = createChevronImage();
+          if (image) map.current.addImage(ARROW_IMAGE_ID, image, { pixelRatio: 2 });
+        }
+        if (map.current.hasImage(ARROW_IMAGE_ID)) {
+          map.current.addSource(arrowSourceId, {
+            type: 'geojson',
+            data: {
+              type: 'FeatureCollection',
+              features: turnArrows.map((a) => ({
+                type: 'Feature' as const,
+                properties: { bearing: a.bearing },
+                geometry: { type: 'Point' as const, coordinates: a.location },
+              })),
+            },
+          });
+          map.current.addLayer({
+            id: 'route-turn-arrows',
+            type: 'symbol',
+            source: arrowSourceId,
+            layout: {
+              'icon-image': ARROW_IMAGE_ID,
+              'icon-rotate': ['get', 'bearing'],
+              'icon-rotation-alignment': 'map',
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+              'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1],
+            },
+          });
+        }
+      }
+    } else if (routeGeometry) {
       // Add route source
       map.current.addSource(sourceId, {
         type: 'geojson',
@@ -315,18 +408,42 @@ export function MapView({
           'line-opacity': 1,
         },
       });
+    }
 
-      // Fit bounds to show the route
-      if (autoZoom) {
-        const coordinates = routeGeometry.coordinates as [number, number][];
-        if (coordinates.length > 0) {
-          const bounds = new mapboxgl.LngLatBounds();
-          coordinates.forEach((coord) => bounds.extend(coord));
-          map.current.fitBounds(bounds, { padding: fitBoundsPadding, maxZoom: 15 });
-        }
+    // Fit bounds to show the route
+    if (routeGeometry && autoZoom) {
+      const coordinates = routeGeometry.coordinates as [number, number][];
+      if (coordinates.length > 0) {
+        const bounds = new mapboxgl.LngLatBounds();
+        coordinates.forEach((coord) => bounds.extend(coord));
+        map.current.fitBounds(bounds, { padding: fitBoundsPadding, maxZoom: 15 });
       }
     }
-  }, [routeGeometry, mapLoaded, autoZoom, fitBoundsPadding]);
+  }, [routeGeometry, mapLoaded, autoZoom, fitBoundsPadding, routeStyle, turnArrows]);
+
+  // Small text labels (e.g. per-leg distance and time) as HTML markers
+  useEffect(() => {
+    if (!map.current || !mapLoaded) return;
+    legLabelMarkersRef.current.forEach((m) => m.remove());
+    legLabelMarkersRef.current = [];
+    (legLabels ?? []).forEach(({ position, text }) => {
+      const el = document.createElement('div');
+      el.textContent = text;
+      el.style.background = 'rgba(255, 255, 255, 0.95)';
+      el.style.color = '#1F2937';
+      el.style.border = `1px solid ${OVERVIEW_LINE_COLOR}`;
+      el.style.borderRadius = '4px';
+      el.style.padding = '1px 6px';
+      el.style.fontSize = '11px';
+      el.style.fontWeight = '600';
+      el.style.whiteSpace = 'nowrap';
+      el.style.pointerEvents = 'none';
+      el.style.boxShadow = '0 1px 3px rgba(0, 0, 0, 0.2)';
+      legLabelMarkersRef.current.push(
+        new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat(position).addTo(map.current!),
+      );
+    });
+  }, [legLabels, mapLoaded]);
 
   if (!MAPBOX_TOKEN) {
     return (

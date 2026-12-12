@@ -19,6 +19,7 @@ import {
   usePushNotifications,
   useIsReconnecting,
   useDemoSimulator,
+  frameRoute,
 } from '../hooks/tracking';
 import { ShareModal, SEO, ThankYouOverlay } from '../components';
 import {
@@ -39,6 +40,13 @@ import { isLocationStale, minutesSinceUpdate, isNewerBroadcast } from '../utils/
 import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime } from '../utils/countdown';
 import { storageAdapter } from '../storage';
 import 'mapbox-gl/dist/mapbox-gl.css';
+
+/** Narrow screens, where the open sheet would cover most of the map. */
+function isPhoneViewport(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 640px)').matches;
+}
 
 export interface TrackingViewProps {
   routeId: string;
@@ -63,8 +71,10 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   // message naturally resets when navigating to a different route — no effect needed.
   const [completedForRouteId, setCompletedForRouteId] = useState<string | null>(null);
   const countdownComplete = completedForRouteId === routeId;
-  // Bottom info sheet: expanded by default, collapsible so the map stays king.
-  const [panelOpen, setPanelOpen] = useState(true);
+  // Bottom info sheet. On phones it starts collapsed so the map and Santa's
+  // status (always shown above the fold) come first; the stop list is a tap
+  // away. Larger screens have room to start with it open.
+  const [panelOpen, setPanelOpen] = useState(() => !isPhoneViewport());
   // Shown when the truck has rerouted for an unplanned reason; cleared by the viewer.
   const [rerouteNotice, setRerouteNotice] = useState<string | null>(null);
   const displayGeometry = route?.geometry;
@@ -210,13 +220,20 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
         .addTo(mapRef.current);
 
       santaMarkerRef.current = marker;
+
+      // First sighting: frame the whole route with Santa on it, so families
+      // see both where he is and where he is heading.
+      if (isFollowingRef.current && route) {
+        frameRoute(mapRef.current, route, location.location, 1000);
+      }
+      return;
     }
 
-    // Follow Santa with a smooth animation — unless the viewer took control.
+    // Follow Santa with a smooth pan, keeping the viewer's zoom — unless the
+    // viewer took control of the map.
     if (isFollowingRef.current) {
       mapRef.current.easeTo({
         center: location.location,
-        zoom: Math.max(mapRef.current.getZoom(), 14),
         duration: 1500,
       });
     }
@@ -495,10 +512,14 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   fontWeight: 600,
                   fontSize: '0.85rem',
                   marginLeft: 'auto',
+                  textAlign: 'right',
                 }}>
                   {route.status === 'active'
                     ? `${completedWaypoints} / ${totalWaypoints} stops done`
                     : `${totalWaypoints} stops`}
+                  <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 500 }}>
+                    {panelOpen ? 'Hide stops' : 'Show stops'}
+                  </span>
                 </span>
                 <svg
                   width="18"
@@ -517,6 +538,44 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                 </svg>
               </button>
 
+              {/* Above the fold, always: where Santa is (or the countdown) and
+                  when he reaches the viewer's spot. The stop list sits behind
+                  the toggle above. */}
+              <div
+                style={{
+                  padding: '0 1.25rem 0.9rem',
+                  maxHeight: '45vh',
+                  overflowY: 'auto',
+                }}
+              >
+                <TrackingSantaStatus
+                  route={route}
+                  currentLocation={currentLocation}
+                  street={street}
+                  suburb={suburb}
+                  countdownComplete={countdownComplete}
+                  minutesRunLate={minutesRunLate}
+                  runTimeZone={runTimeZone}
+                  onCountdownComplete={() => setCompletedForRouteId(routeId)}
+                  onShare={() => setShowShareModal(true)}
+                />
+
+                <TrackingSpotCard
+                  viewerPin={viewerPin}
+                  mySpotEta={mySpotEta}
+                  isSignalStale={isSignalStale}
+                  staleMinutes={staleMinutes}
+                  pinSharingOffered={pinSharingOffered}
+                  demo={demo}
+                  shareWaiting={shareWaiting}
+                  setShareWaiting={setShareWaiting}
+                  pinBusy={pinBusy}
+                  pinError={pinError}
+                  setMySpot={setMySpot}
+                  clearMySpot={clearMySpot}
+                />
+              </div>
+
               {/* Collapsible content — animates via the grid 0fr/1fr trick */}
               <div
                 style={{
@@ -525,7 +584,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   transition: 'grid-template-rows 0.35s cubic-bezier(0.4, 0, 0.2, 1)',
                 }}
               >
-                <div id="tracking-sheet-content" style={{ overflow: 'hidden', minHeight: 0 }}>
+                <div id="tracking-sheet-content" inert={!panelOpen} style={{ overflow: 'hidden', minHeight: 0 }}>
                   <div
                     style={{
                       padding: '0 1.25rem 1.25rem',
@@ -593,19 +652,6 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
               </ol>
             )}
 
-            <TrackingSantaStatus
-              route={route}
-              currentLocation={currentLocation}
-              street={street}
-              suburb={suburb}
-              countdownComplete={countdownComplete}
-              minutesRunLate={minutesRunLate}
-              runTimeZone={runTimeZone}
-              onCountdownComplete={() => setCompletedForRouteId(routeId)}
-              onShare={() => setShowShareModal(true)}
-            />
-
-
             {preview && (
               <div
                 role="status"
@@ -655,22 +701,6 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
               notifyError={notifyError}
               onNotifyMe={handleNotifyMe}
             />
-
-            <TrackingSpotCard
-              viewerPin={viewerPin}
-              mySpotEta={mySpotEta}
-              isSignalStale={isSignalStale}
-              staleMinutes={staleMinutes}
-              pinSharingOffered={pinSharingOffered}
-              demo={demo}
-              shareWaiting={shareWaiting}
-              setShareWaiting={setShareWaiting}
-              pinBusy={pinBusy}
-              pinError={pinError}
-              setMySpot={setMySpot}
-              clearMySpot={clearMySpot}
-            />
-
 
             {connectionError && (
               <div style={{

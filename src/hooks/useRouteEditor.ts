@@ -28,6 +28,17 @@ export interface OptimizationComparison {
 }
 
 /**
+ * Identity of the stops that shape the driving path (id + position, in
+ * order). Used to drop a planning result that arrives after the stops have
+ * changed, and to tell whether a saved path still matches the stops.
+ */
+export function waypointPathKey(waypoints: Waypoint[]): string {
+  return sortWaypoints(waypoints)
+    .map(wp => `${wp.id}@${wp.coordinates[0]},${wp.coordinates[1]}`)
+    .join('|');
+}
+
+/**
  * Custom hook for managing route editing operations
  */
 export function useRouteEditor(initialRoute: Route) {
@@ -77,18 +88,45 @@ export function useRouteEditor(initialRoute: Route) {
    * Update an existing waypoint
    */
   const updateWaypoint = useCallback((waypointId: string, updates: Partial<Waypoint>) => {
-    setOptimizationComparison(null);
+    // Renaming a stop or editing its notes doesn't move it, so the planned
+    // driving path stays valid; only a position change needs a re-plan.
+    const movesStop = updates.coordinates !== undefined || updates.order !== undefined;
+    if (movesStop) setOptimizationComparison(null);
     setRoute(prev => ({
       ...prev,
       waypoints: prev.waypoints.map(wp =>
         wp.id === waypointId ? { ...wp, ...updates } : wp
       ),
-      // Clear navigation data when waypoints change
-      geometry: undefined,
-      navigationSteps: undefined,
-      distance: undefined,
-      estimatedDuration: undefined,
+      ...(movesStop
+        ? {
+            geometry: undefined,
+            navigationSteps: undefined,
+            distance: undefined,
+            estimatedDuration: undefined,
+          }
+        : {}),
     }));
+  }, []);
+
+  /**
+   * Put a deleted stop back at its previous position (undo for delete).
+   */
+  const restoreWaypoint = useCallback((waypoint: Waypoint, index: number) => {
+    setOptimizationComparison(null);
+    setRoute(prev => {
+      if (prev.waypoints.some(wp => wp.id === waypoint.id)) return prev;
+      const sorted = sortWaypoints(prev.waypoints);
+      const at = Math.max(0, Math.min(index, sorted.length));
+      const next = [...sorted.slice(0, at), waypoint, ...sorted.slice(at)].map((wp, i) => ({ ...wp, order: i }));
+      return {
+        ...prev,
+        waypoints: next,
+        geometry: undefined,
+        navigationSteps: undefined,
+        distance: undefined,
+        estimatedDuration: undefined,
+      };
+    });
   }, []);
 
   /**
@@ -163,15 +201,25 @@ export function useRouteEditor(initialRoute: Route) {
 
       // Calculate ETAs for waypoints
       const waypointsWithETAs = calculateEstimatedArrivals(tempRoute, startDateTime);
+      const etaById = new Map(waypointsWithETAs.map(wp => [wp.id, wp.estimatedArrival]));
+      const plannedKey = waypointPathKey(route.waypoints);
 
-      setRoute(prev => ({
-        ...prev,
-        geometry: result.geometry,
-        navigationSteps: result.steps,
-        distance: result.distance,
-        estimatedDuration: result.duration,
-        waypoints: waypointsWithETAs,
-      }));
+      setRoute(prev => {
+        // Planning runs automatically as stops change; if they changed again
+        // while this request was in flight, this path is stale — drop it.
+        if (waypointPathKey(prev.waypoints) !== plannedKey) return prev;
+        return {
+          ...prev,
+          geometry: result.geometry,
+          navigationSteps: result.steps,
+          distance: result.distance,
+          estimatedDuration: result.duration,
+          // Merge ETAs by id so a rename made mid-request isn't lost.
+          waypoints: prev.waypoints.map(wp =>
+            etaById.has(wp.id) ? { ...wp, estimatedArrival: etaById.get(wp.id) } : wp
+          ),
+        };
+      });
 
       return true;
     } catch (error) {
@@ -322,12 +370,45 @@ export function useRouteEditor(initialRoute: Route) {
     setSavedSnapshot(JSON.stringify(route));
   }, [route]);
 
+  /**
+   * After a save while staying on the page: `sent` is the editor state the
+   * save started from, `saved` what was stored (with the planned path, new
+   * status, server timestamps). If nothing was edited during the save, the
+   * editor takes the stored route as-is; otherwise the newer edits are kept
+   * and only the save-owned fields are carried over, leaving them dirty.
+   */
+  const applySaved = useCallback((sent: Route, saved: Route) => {
+    const sentJson = JSON.stringify(sent);
+    setRoute(prev => {
+      if (JSON.stringify(prev) === sentJson) return saved;
+      const samePath = waypointPathKey(prev.waypoints) === waypointPathKey(saved.waypoints);
+      return {
+        ...prev,
+        status: saved.status,
+        publishedAt: saved.publishedAt,
+        shareableLink: saved.shareableLink,
+        updatedAt: saved.updatedAt,
+        lastEditedBy: saved.lastEditedBy,
+        ...(!prev.geometry && samePath && saved.geometry
+          ? {
+              geometry: saved.geometry,
+              navigationSteps: saved.navigationSteps,
+              distance: saved.distance,
+              estimatedDuration: saved.estimatedDuration,
+            }
+          : {}),
+      };
+    });
+    setSavedSnapshot(JSON.stringify(saved));
+  }, []);
+
   return {
     route,
     updateMetadata,
     addWaypoint,
     updateWaypoint,
     deleteWaypoint,
+    restoreWaypoint,
     moveWaypoint,
     optimizeRoute,
     tspOptimizeRoute,
@@ -341,5 +422,6 @@ export function useRouteEditor(initialRoute: Route) {
     optimizationComparison,
     isDirty,
     markSaved,
+    applySaved,
   };
 }

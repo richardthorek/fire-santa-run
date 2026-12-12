@@ -24,6 +24,8 @@ export interface NavigationMapProps {
    * grid square — never individual viewer positions.
    */
   viewerCells?: { lng: number; lat: number; count: number }[];
+  /** Top offset of the Re-centre button, so it clears the overlays above the map. */
+  recenterTop?: string;
 }
 
 export function NavigationMap({
@@ -31,6 +33,7 @@ export function NavigationMap({
   userPosition,
   completedWaypointIds,
   viewerCells = [],
+  recenterTop = '8rem',
 }: NavigationMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -287,7 +290,7 @@ export function NavigationMap({
           aria-label="Re-centre map on your location"
           style={{
             position: 'absolute',
-            top: '8rem',
+            top: recenterTop,
             right: '1rem',
             minWidth: '48px',
             minHeight: '48px',

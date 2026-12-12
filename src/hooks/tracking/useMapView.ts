@@ -5,6 +5,52 @@ import type { Route } from '../../types';
 import { escapeHtml } from '../../utils/htmlEscape';
 
 /**
+ * Bounds that frame the whole run: every stop, the drawn path and, once known,
+ * Santa himself. Returns null when there is nothing to frame.
+ */
+export function routeBounds(
+  route: Pick<Route, 'waypoints' | 'geometry'>,
+  extra?: [number, number] | null,
+): mapboxgl.LngLatBounds | null {
+  const points: [number, number][] = [
+    ...route.waypoints.map((w) => w.coordinates),
+    ...((route.geometry?.coordinates ?? []) as [number, number][]),
+  ];
+  if (extra) points.push(extra);
+  if (points.length === 0) return null;
+  const bounds = new mapboxgl.LngLatBounds(points[0], points[0]);
+  points.forEach((p) => bounds.extend(p));
+  return bounds;
+}
+
+/**
+ * Padding that keeps the framed route clear of the floating header (top) and
+ * the bottom sheet, scaled to the map's size so small phones still fit.
+ */
+export function framePadding(container: HTMLElement | null): mapboxgl.PaddingOptions {
+  const h = container?.clientHeight || 600;
+  const w = container?.clientWidth || 400;
+  return {
+    top: Math.round(Math.min(140, h * 0.2)),
+    bottom: Math.round(Math.min(280, h * 0.35)),
+    left: Math.round(Math.min(60, w * 0.1)),
+    right: Math.round(Math.min(60, w * 0.1)),
+  };
+}
+
+/** Fit the camera to the route (and Santa, when given). */
+export function frameRoute(
+  map: mapboxgl.Map,
+  route: Pick<Route, 'waypoints' | 'geometry'>,
+  santa?: [number, number] | null,
+  duration = 0,
+) {
+  const bounds = routeBounds(route, santa);
+  if (!bounds) return;
+  map.fitBounds(bounds, { padding: framePadding(map.getContainer()), maxZoom: 16, duration });
+}
+
+/**
  * Owns the Mapbox instance: creation, the load-time waypoint markers, the
  * follow/pause state driven by viewer gestures, and teardown.
  */
@@ -32,20 +78,16 @@ export function useMapView(route: Route | null) {
 
     mapboxgl.accessToken = mapboxToken;
 
-    // Calculate bounds from route waypoints
-    const bounds = new mapboxgl.LngLatBounds();
-    route.waypoints.forEach((waypoint) => {
-      bounds.extend(waypoint.coordinates);
-    });
+    // Frame the whole run (stops and drawn path) clear of the header and sheet.
+    const bounds = routeBounds(route);
 
     // Create map
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
       style: DEFAULT_MAP_STYLE,
-      bounds: bounds,
-      fitBoundsOptions: {
-        padding: 50,
-      },
+      ...(bounds
+        ? { bounds, fitBoundsOptions: { padding: framePadding(mapContainerRef.current), maxZoom: 16 } }
+        : {}),
       ...MAPBOX_CONFIG,
     });
 

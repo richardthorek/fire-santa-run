@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Circle } from 'lucide-react';
+import { Check, Circle, QrCode } from 'lucide-react';
 import type { Route } from '../types';
 import { CountdownTimer } from './CountdownTimer';
-import { getRunReadiness } from '../utils/routeHelpers';
+import { getRunReadiness, formatRouteDateTime } from '../utils/routeHelpers';
 import { getApiAuthHeaders } from '../auth/apiToken';
 import { COLORS } from '../utils/constants';
 
@@ -62,13 +62,27 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface NextRunHeroProps {
   route: Route;
+  /** Opens the share sheet (tracking link + QR code) for this run in one click. */
+  onShare?: (route: Route) => void;
 }
+
+const secondaryLinkStyle: React.CSSProperties = {
+  padding: '0.7rem 1.1rem',
+  borderRadius: '10px',
+  border: '2px solid var(--santa-red)',
+  backgroundColor: 'transparent',
+  color: 'var(--santa-red)',
+  fontWeight: 700,
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+  fontSize: '1rem',
+};
 
 /**
  * The first thing an organiser sees: the next run, how long until it starts,
  * and what is still missing before it can go ahead.
  */
-export function NextRunHero({ route }: NextRunHeroProps) {
+export function NextRunHero({ route, onShare }: NextRunHeroProps) {
   const readiness = getRunReadiness(route);
   const [planEmail, setPlanEmail] = useState<PlanEmailState>({ status: 'idle' });
   const [otherAddress, setOtherAddress] = useState('');
@@ -99,21 +113,38 @@ export function NextRunHero({ route }: NextRunHeroProps) {
           <h2 id="next-run-heading" style={{ margin: '0.25rem 0 0', fontFamily: 'var(--font-display)', fontSize: '1.5rem', overflowWrap: 'anywhere' }}>
             {route.name || 'Untitled run'}
           </h2>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.9375rem', color: 'var(--neutral-700)' }}>
+            {formatRouteDateTime(route.date, route.startTime)}
+          </p>
         </div>
-        <Link
-          to={`/routes/${route.id}`}
-          style={{
-            padding: '0.7rem 1.25rem',
-            borderRadius: '10px',
-            backgroundColor: 'var(--santa-red)',
-            color: 'white',
-            fontWeight: 700,
-            textDecoration: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          Open run
-        </Link>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <Link
+            to={`/routes/${route.id}`}
+            style={{
+              padding: '0.7rem 1.25rem',
+              borderRadius: '10px',
+              backgroundColor: 'var(--santa-red)',
+              border: '2px solid var(--santa-red)',
+              color: 'white',
+              fontWeight: 700,
+              textDecoration: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {route.status === 'active' ? 'Open live run' : 'Open run'}
+          </Link>
+          {onShare && (
+            <button
+              type="button"
+              onClick={() => onShare(route)}
+              aria-label={`Share ${route.name || 'this run'}: tracking link and QR code`}
+              style={secondaryLinkStyle}
+            >
+              <QrCode size={18} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: '0.375rem' }} />
+              Share &amp; QR
+            </button>
+          )}
+        </div>
       </div>
 
       <CountdownTimer startDate={route.date} startTime={route.startTime} timeZone={route.timeZone} />
@@ -127,7 +158,7 @@ export function NextRunHero({ route }: NextRunHeroProps) {
               setPlanEmail({ status: 'sending' });
               setPlanEmail(await requestRunPlanEmail(route));
             }}
-            style={{ ...planButtonStyle, backgroundColor: 'var(--santa-red)', color: 'white', borderColor: 'var(--santa-red)' }}
+            style={{ ...planButtonStyle, backgroundColor: 'transparent', color: 'var(--santa-red)', borderColor: 'var(--santa-red)' }}
           >
             {busy ? 'Sending…' : 'Email me the plan'}
           </button>
@@ -144,6 +175,10 @@ export function NextRunHero({ route }: NextRunHeroProps) {
           </button>
         </div>
 
+        <details>
+        <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600, color: 'var(--neutral-700)' }}>
+          Send the plan to someone else
+        </summary>
         <form
           onSubmit={async (event) => {
             event.preventDefault();
@@ -151,7 +186,7 @@ export function NextRunHero({ route }: NextRunHeroProps) {
             setPlanEmail({ status: 'sending' });
             setPlanEmail(await requestRunPlanEmail(route, otherAddress.trim()));
           }}
-          style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}
+          style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '0.5rem' }}
         >
           <label htmlFor="plan-other-address" style={{ fontSize: '0.875rem', fontWeight: 600 }}>Or send to</label>
           <input
@@ -171,6 +206,7 @@ export function NextRunHero({ route }: NextRunHeroProps) {
             Send
           </button>
         </form>
+        </details>
 
         <p role="status" aria-live="polite" style={{ margin: 0, fontSize: '0.875rem', color: planEmail.status === 'error' ? 'var(--text-error-strong, #B01620)' : 'var(--neutral-700)' }}>
           {planEmail.message ?? ''}

@@ -21,6 +21,14 @@ export function TrackingHeader({
   runTimeZone,
   onShare,
 }: TrackingHeaderProps) {
+  // Same rule as the LIVE badge: the run is only "live" once it is active.
+  // Before that the feed may well be connected, but nothing is being tracked.
+  const runActive = route.status === 'active';
+  const connectionLabel = effectiveConnected
+    ? 'Connected - Live Tracking Active'
+    : isConnecting
+      ? 'Connecting...'
+      : 'Disconnected';
   return (
     <div
       className="santa-header"
@@ -147,19 +155,35 @@ export function TrackingHeader({
         >
           🔗 Share
         </button>
-        <div
-          className="live-pulse"
-          style={{
-            backgroundColor: effectiveConnected ? 'var(--summer-gold)' :
-                             isConnecting ? 'var(--summer-gold)' :
-                             'var(--fire-red)',
-          }}
-          title={
-            effectiveConnected ? 'Connected - Live Tracking Active' :
-            isConnecting ? 'Connecting...' :
-            'Disconnected'
-          }
-        />
+        {runActive ? (
+          <div
+            className="live-pulse"
+            role="img"
+            aria-label={connectionLabel}
+            style={{
+              backgroundColor: effectiveConnected ? 'var(--summer-gold)' :
+                               isConnecting ? 'var(--summer-gold)' :
+                               'var(--fire-red)',
+            }}
+            title={connectionLabel}
+          />
+        ) : (
+          <span
+            style={{
+              padding: '0.25rem 0.6rem',
+              backgroundColor: 'rgba(255, 255, 255, 0.15)',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              borderRadius: '999px',
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              fontFamily: 'var(--font-body)',
+              whiteSpace: 'nowrap',
+            }}
+            title="Live tracking starts when Santa sets off"
+          >
+            Not started yet
+          </span>
+        )}
       </div>
     </div>
   );
