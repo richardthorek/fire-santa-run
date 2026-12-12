@@ -73,6 +73,8 @@ Production runs on **Azure Container Apps + Hono** (`server/`), scale-to-zero, s
 
 - Build on the currently open branch and PR. Don't open a new branch or PR for each change. Open a second PR only when there is a compelling reason, such as an unrelated fix that must ship separately, and say why.
 - Keep one open PR per workstream. Before opening a PR, check for an open one that covers the same work and add commits to it instead.
+- Clear the queue first. Before starting new work, list open PRs, including Dependabot PRs. Get existing PRs green and merged before creating new bug fixes or features. Fold in or close anything superseded, and don't stack new PRs on top of an unmerged one.
+- Work from current code. Fetch `origin/main` and rebase or merge it into your branch before editing or testing. Don't start from a stale base.
 
 ## Don't
 
