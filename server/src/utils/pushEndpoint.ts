@@ -9,8 +9,9 @@
  *
  * Hosts, by browser:
  * - Chrome, Brave, Opera, Vivaldi, Samsung Internet and other Chromium
- *   browsers: Firebase Cloud Messaging — fcm.googleapis.com. Very old
- *   Chrome subscriptions used android.googleapis.com/gcm/send.
+ *   browsers: Firebase Cloud Messaging — fcm.googleapis.com. Older Chrome
+ *   subscriptions used android.googleapis.com/gcm/send and the legacy
+ *   gcm-http/gcm-https.googleapis.com hosts.
  * - Firefox (desktop and Android): Mozilla autopush —
  *   updates.push.services.mozilla.com, so allow *.push.services.mozilla.com.
  * - Microsoft Edge: Windows Push Notification Service —
@@ -23,6 +24,9 @@
 const EXACT_HOSTS: ReadonlySet<string> = new Set([
   'fcm.googleapis.com',
   'android.googleapis.com',
+  // Legacy GCM endpoints still issued to older Chromium-based browsers.
+  'gcm-http.googleapis.com',
+  'gcm-https.googleapis.com',
   'updates.push.services.mozilla.com',
   'web.push.apple.com',
 ]);

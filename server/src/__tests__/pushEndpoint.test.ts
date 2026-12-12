@@ -21,6 +21,8 @@ const ACCEPTED = [
   'https://fcm.googleapis.com/fcm/send/abc123:APA91bXyz',
   'https://fcm.googleapis.com/wp/abc123',
   'https://android.googleapis.com/gcm/send/abc123',
+  'https://gcm-http.googleapis.com/gcm/send/abc123',
+  'https://gcm-https.googleapis.com/gcm/send/abc123',
   'https://updates.push.services.mozilla.com/wpush/v2/gAAAAAB',
   'https://updates.push.services.mozilla.com/wpush/v1/gAAAAAB',
   'https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB',
