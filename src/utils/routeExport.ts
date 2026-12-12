@@ -8,6 +8,7 @@
 import type { Route, Waypoint } from '../types';
 import type { Brigade } from '../storage/types';
 import { MAPBOX_TOKEN, EXAMPLE_MAPBOX_TOKEN } from '../config/mapbox';
+import { accentFill, accentTextOn } from './brandAccent';
 
 /** Versioned envelope for JSON backups so imports can validate provenance. */
 export interface RouteBackup {
@@ -203,6 +204,10 @@ export function buildPrintableRouteSummary(route: Route, brigade?: Pick<Brigade,
   const themeColor = brigade?.themeColor && /^#[0-9a-fA-F]{3,8}$/.test(brigade.themeColor)
     ? brigade.themeColor
     : '#D32F2F';
+  // Brigades pick any colour: darken it for text on white, and pick white or
+  // ink for text on accent fills, so pale picks stay legible (WCAG AA).
+  const themeText = accentTextOn(themeColor, '#D32F2F');
+  const themeFill = accentFill(themeColor, '#D32F2F');
   // logo goes into an img src attribute — only accept data-URL images or http(s) URLs
   const logoSrc = brigade?.logo && /^(data:image\/|https?:\/\/)/i.test(brigade.logo)
     ? xmlEscape(brigade.logo)
@@ -231,22 +236,22 @@ export function buildPrintableRouteSummary(route: Route, brigade?: Pick<Brigade,
   body { font-family: 'Segoe UI', system-ui, sans-serif; color: #212121; margin: 2rem; }
   header { display: flex; align-items: center; gap: 1rem; border-bottom: 4px solid ${themeColor}; padding-bottom: 1rem; margin-bottom: 1.5rem; }
   header img { height: 56px; width: 56px; object-fit: contain; border-radius: 8px; }
-  h1 { margin: 0; font-size: 1.6rem; color: ${themeColor}; }
+  h1 { margin: 0; font-size: 1.6rem; color: ${themeText}; }
   .subtitle { color: #616161; margin: 0.25rem 0 0; }
   .meta { display: flex; gap: 2rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
   .meta div { font-size: 0.95rem; }
-  .meta strong { display: block; color: ${themeColor}; font-size: 1.15rem; }
+  .meta strong { display: block; color: ${themeText}; font-size: 1.15rem; }
   .map { width: 100%; max-width: 800px; border-radius: 8px; margin-bottom: 1.5rem; }
   table { border-collapse: collapse; width: 100%; margin-bottom: 1.5rem; font-size: 0.85rem; }
   th, td { border: 1px solid #E0E0E0; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
-  th { background: ${themeColor}; color: white; }
+  th { background: ${themeFill.background}; color: ${themeFill.color}; }
   td.num { text-align: center; font-weight: 700; }
   ol { padding-left: 1.25rem; font-size: 0.85rem; }
   ol li { margin-bottom: 0.25rem; }
   .muted { color: #757575; }
   h2 { font-size: 1.1rem; border-bottom: 2px solid #E0E0E0; padding-bottom: 0.25rem; }
   footer { margin-top: 2rem; font-size: 0.75rem; color: #757575; border-top: 1px solid #E0E0E0; padding-top: 0.5rem; }
-  .print-button { display: block; margin: 0 0 1.5rem auto; padding: 0.7rem 1.2rem; border: 0; border-radius: 10px; background: ${themeColor}; color: white; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  .print-button { display: block; margin: 0 0 1.5rem auto; padding: 0.7rem 1.2rem; border: 0; border-radius: 10px; background: ${themeFill.background}; color: ${themeFill.color}; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; }
   @media print { body { margin: 0.5cm; } .no-print { display: none; } }
 </style>
 </head>
