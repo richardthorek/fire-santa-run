@@ -152,7 +152,7 @@ export function formatRouteStartShort(
   eventZone: string = DEFAULT_ROUTE_TIME_ZONE,
   viewerZone: string = deviceTimeZone(),
 ): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(startTime)) return `${date} · ${startTime}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(startTime)) return `${date} · ${startTime}`;
   const epoch = zonedDateTimeToEpoch(date, startTime, eventZone);
   if (Number.isNaN(epoch)) return `${date} · ${startTime}`;
   const at = new Date(epoch);
