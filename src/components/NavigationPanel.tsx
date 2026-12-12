@@ -7,7 +7,9 @@ import type { Waypoint } from '../types';
 import { formatDistance } from '../utils/mapbox';
 import { ProgressBar } from './ProgressBar';
 import { TOUCH_TARGET } from '../utils/constants';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { useDialog } from './ui/dialogContext';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 
 export interface NavigationPanelProps {
   nextWaypoint: Waypoint | null;
@@ -48,6 +50,12 @@ export function NavigationPanel({
   rerouteCount = 0,
 }: NavigationPanelProps) {
   // Find waypoint after next - memoized to avoid recalculation on every render
+  const dialog = useDialog();
+  // On phones the panel starts collapsed: the current stop and the Arrived
+  // button stay visible, and the map gets the rest of the screen.
+  const isNarrow = useMediaQuery('(max-width: 640px)');
+  const [expanded, setExpanded] = useState(false);
+  const compact = isNarrow && !expanded;
   const waypointAfterNext = useMemo(
     () => nextWaypoint 
       ? waypoints.find(wp => !wp.isCompleted && wp.order > nextWaypoint.order)
@@ -70,7 +78,30 @@ export function NavigationPanel({
         borderRadius: '16px',
       }}
     >
+      {isNarrow && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          style={{
+            width: '100%',
+            marginBottom: compact ? 0 : '0.75rem',
+            padding: '0.4rem',
+            background: 'transparent',
+            border: 'none',
+            color: '#424242',
+            fontSize: '0.8125rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            minHeight: TOUCH_TARGET.minimum,
+          }}
+        >
+          {expanded ? 'Hide route details ▾' : 'Show route details ▴'}
+        </button>
+      )}
+
       {/* Progress Bar */}
+      {!compact && (
       <div style={{ marginBottom: '1rem' }}>
         <div
           style={{
@@ -149,6 +180,7 @@ export function NavigationPanel({
         </div>
         <ProgressBar progress={routeProgress} height={8} />
       </div>
+      )}
 
       {/* Waypoints Display */}
       {nextWaypoint ? (
@@ -184,7 +216,7 @@ export function NavigationPanel({
             </div>
 
             {/* Next Waypoint Preview - 1/3 width with NEXT button */}
-            {waypointAfterNext && (
+            {waypointAfterNext && !compact && (
               <button
                 onClick={onSkipToNext}
                 aria-label={`Skip ahead to ${waypointAfterNext.name || waypointAfterNext.address || `stop ${waypointAfterNext.order}`}`}
@@ -263,7 +295,16 @@ export function NavigationPanel({
               ✓ Arrived
             </button>
             <button
-              onClick={onStopNavigation}
+              onClick={async () => {
+                // One-tap exit is too easy to hit by accident on the move.
+                const ok = await dialog.confirm({
+                  title: 'Stop navigation?',
+                  message: 'You will leave the navigator.',
+                  confirmLabel: 'Stop',
+                  danger: true,
+                });
+                if (ok) onStopNavigation();
+              }}
               aria-label="Stop navigation"
               style={{
                 padding: '1rem',

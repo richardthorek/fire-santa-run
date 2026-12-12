@@ -270,10 +270,15 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     // Schedule variance: compare the FROZEN planned arrival (captured at nav
     // start) against the actual arrival for the most recently completed
     // waypoint. Positive = ahead of schedule (arrived earlier than planned).
+    // Only meaningful once the run has actually started. Before that, the
+    // planned times are in the future and "N min ahead" is misleading.
     let scheduleVarianceMinutes: number | null = null;
-    const completedWithTimes = updatedRoute.waypoints.filter(
-      (wp) => wp.isCompleted && wp.actualArrival && plannedArrivals.has(wp.id),
-    );
+    const runStarted = updatedRoute.status === 'active';
+    const completedWithTimes = runStarted
+      ? updatedRoute.waypoints.filter(
+          (wp) => wp.isCompleted && wp.actualArrival && plannedArrivals.has(wp.id),
+        )
+      : [];
     if (completedWithTimes.length > 0) {
       const last = completedWithTimes[completedWithTimes.length - 1];
       const plannedMs = new Date(plannedArrivals.get(last.id)!).getTime();

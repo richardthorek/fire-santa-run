@@ -5,6 +5,7 @@ import { AuthProvider, BrigadeProvider } from './context'
 // Direct module import: the components barrel re-exports MapView, which would
 // pull mapbox-gl into the entry chunk for every visitor.
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { DialogProvider } from './components/ui/DialogProvider'
 import { installGlobalErrorHandlers, installClientErrorReporter } from './utils/errorLogger'
 import { validateClientEnv, EnvironmentConfigError, isProductionMode } from './config/env'
 
@@ -70,7 +71,9 @@ function initializeApp(): void {
     <ErrorBoundary fullScreen>
       <AuthProvider>
         <BrigadeProvider>
-          <App />
+          <DialogProvider>
+            <App />
+          </DialogProvider>
         </BrigadeProvider>
       </AuthProvider>
     </ErrorBoundary>,

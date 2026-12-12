@@ -86,8 +86,9 @@ export function TrackingHeader({
             DEMO
           </span>
         )}
-        {/* Live Viewer Count Badge */}
-        {effectiveViewerCount !== null && effectiveViewerCount > 0 && (
+        {/* Live badge: only once the run is actually active. Before that,
+            people may be watching, but Santa has not left yet. */}
+        {route.status === 'active' && effectiveViewerCount !== null && effectiveViewerCount > 0 && (
           <div
             style={{
               display: 'flex',

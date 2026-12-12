@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef, type CSSProperties }
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useBrigade } from '../context';
 import { useRoutes, useRouteEditor } from '../hooks';
+import { useDialog } from '../components/ui/dialogContext';
 import { useTemplates } from '../hooks/useTemplates';
 import { useEditingPresence } from '../hooks/useEditingPresence';
 import { MapView, WaypointList, AddressSearch, ShareModal, EntitlementGate } from '../components';
@@ -56,6 +57,7 @@ function useNarrowScreen(): boolean {
 
 export function RouteEditor({ routeId, mode }: RouteEditorProps) {
   const navigate = useNavigate();
+  const dialog = useDialog();
   const { user } = useAuth();
   const { brigade, isEntitled, isLoading: brigadeLoading } = useBrigade();
   const { saveRoute, getRoute } = useRoutes();
@@ -187,18 +189,24 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
   // In-app navigation away from the editor (Cancel, header Navigate button):
   // BrowserRouter (not a data router) doesn't support useBlocker, so unsaved
   // changes are guarded at each of these call sites instead.
-  const confirmDiscardIfDirty = useCallback(() => {
+  const confirmDiscardIfDirty = useCallback(async () => {
     if (!isDirty) return true;
-    return window.confirm('You have unsaved changes. Leave without saving?');
-  }, [isDirty]);
+    return dialog.confirm({
+      title: 'Leave without saving?',
+      message: 'You have unsaved changes.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Keep editing',
+      danger: true,
+    });
+  }, [isDirty, dialog]);
 
-  const handleCancel = useCallback(() => {
-    if (!confirmDiscardIfDirty()) return;
+  const handleCancel = useCallback(async () => {
+    if (!(await confirmDiscardIfDirty())) return;
     navigate('/dashboard');
   }, [confirmDiscardIfDirty, navigate]);
 
-  const handleNavigateToRun = useCallback(() => {
-    if (!confirmDiscardIfDirty()) return;
+  const handleNavigateToRun = useCallback(async () => {
+    if (!(await confirmDiscardIfDirty())) return;
     primeGeolocationPermission();
     navigate(`/routes/${route.id}/navigate`);
   }, [confirmDiscardIfDirty, navigate, route.id]);
@@ -266,10 +274,14 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         const stored = await getRoute(route.id);
         if (stored?.updatedAt && stored.updatedAt !== route.updatedAt) {
           const who = stored.lastEditedBy?.userName || 'Another member';
-          const overwrite = confirm(
-            `${who} saved changes to this route while you were editing. ` +
-            'Saving now will overwrite their changes. Continue?'
-          );
+          const overwrite = await dialog.confirm({
+            title: 'Someone else saved',
+            message:
+              `${who} saved changes to this route while you were editing. ` +
+              'Saving now will overwrite their changes. Continue?',
+            confirmLabel: 'Overwrite',
+            danger: true,
+          });
           if (!overwrite) {
             setIsSaving(false);
             return;
@@ -330,7 +342,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
     } finally {
       setIsSaving(false);
     }
-  }, [route, validate, saveRoute, getRoute, navigate, markSaved]);
+  }, [route, validate, saveRoute, getRoute, navigate, markSaved, dialog]);
 
   const handleSaveAsTemplate = useCallback(async () => {
     if (!route.name.trim()) {

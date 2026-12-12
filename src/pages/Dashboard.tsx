@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useRoutes } from '../hooks';
+import { useDialog } from '../components/ui/dialogContext';
 import { RouteStatusBadge, ShareModal, SEO, DashboardSkeleton, AppLayout, HighlightedText, OnboardingChecklist, ImportModal, ExportMenu, EntitlementBanner, NextRunHero } from '../components';
 import type { Route, RouteStatus } from '../types';
 import { formatDistance, formatDuration } from '../utils/mapbox';
@@ -25,6 +26,7 @@ export function Dashboard() {
   const navigate = useNavigate();
   const { routes, isLoading, error, archiveRoute, restoreRoute, saveRoute } = useRoutes();
   const { brigade, refreshBrigade, isEntitled } = useBrigade();
+  const dialog = useDialog();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Returning from Stripe Checkout: refresh the brigade so the webhook-updated
@@ -102,7 +104,7 @@ export function Dashboard() {
     try {
       await archiveRoute(routeId);
     } catch {
-      alert('Failed to archive route. Please try again.');
+      await dialog.alert('Failed to archive route. Please try again.');
     } finally {
       setArchivingId(null);
     }
@@ -114,7 +116,7 @@ export function Dashboard() {
     try {
       await restoreRoute(routeId);
     } catch {
-      alert('Failed to restore route. Please try again.');
+      await dialog.alert('Failed to restore route. Please try again.');
     } finally {
       setRestoringId(null);
     }
@@ -969,12 +971,15 @@ export function Dashboard() {
                       const label = route.status === 'active' ? '🔴 Resume Run' : route.status === 'published' ? '🚀 Start Run' : '🧭 Navigate';
                       return (
                         <button
-                          onClick={(e) => {
+                          onClick={async (e) => {
                             e.stopPropagation();
-                            if (route.status === 'published' && !window.confirm(
-                              'Starting this run will make Santa live for the public — the tracking page will show real-time location. Start now?'
-                            )) {
-                              return;
+                            if (route.status === 'published') {
+                              const ok = await dialog.confirm({
+                                title: 'Start this run?',
+                                message: 'Starting this run will make Santa live for the public. The tracking page will show real-time location.',
+                                confirmLabel: 'Start run',
+                              });
+                              if (!ok) return;
                             }
                             primeGeolocationPermission();
                             navigate(`/routes/${route.id}/navigate`);
@@ -1000,13 +1005,16 @@ export function Dashboard() {
                     {/* Edit — disabled for live (active) routes; published
                         routes get a "this is public" confirm first. */}
                     <button
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
                         if (!canEditRoute(route.status)) return;
-                        if (route.status === 'published' && !window.confirm(
-                          'This run is public — changes will show on the tracking page and poster. Continue editing?'
-                        )) {
-                          return;
+                        if (route.status === 'published') {
+                          const ok = await dialog.confirm({
+                            title: 'Edit a public run?',
+                            message: 'This run is public. Changes will show on the tracking page and poster.',
+                            confirmLabel: 'Continue editing',
+                          });
+                          if (!ok) return;
                         }
                         navigate(`/routes/${route.id}/edit`);
                       }}
@@ -1028,13 +1036,13 @@ export function Dashboard() {
                       {canEditRoute(route.status) ? '✏️ Edit' : '🔒 Edit'}
                     </button>
                     <button
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
                         // Only allow sharing for published, active, or completed routes
                         if (route.status === 'published' || route.status === 'active' || route.status === 'completed') {
                           setShareModalRoute(route);
                         } else {
-                          alert('Route must be published before sharing');
+                          await dialog.alert('Route must be published before sharing');
                         }
                       }}
                       style={{
