@@ -5,8 +5,12 @@ import { useRoutes, useRouteEditor } from '../hooks';
 import { useDialog } from '../components/ui/dialogContext';
 import { useTemplates } from '../hooks/useTemplates';
 import { useEditingPresence } from '../hooks/useEditingPresence';
+import { useAutosave } from '../hooks/useAutosave';
+import { waypointPathKey } from '../hooks/useRouteEditor';
 import { MapView, WaypointList, AddressSearch, ShareModal, EntitlementGate } from '../components';
-import { createNewRoute, generateShareableLink, canPublishRoute, getPublishBlockReason, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS, retimeWaypointsToStart } from '../utils/routeHelpers';
+import { WaypointEditModal } from '../components/WaypointEditModal';
+import { createNewRoute, generateShareableLink, canPublishRoute, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS, retimeWaypointsToStart, sortWaypoints } from '../utils/routeHelpers';
+import { getPublishBlocker, canAutosave, parseNumberInput, formatSavedAt } from '../utils/editorStatus';
 import { reverseGeocode, getDirections, type GeocodingResult } from '../utils/mapbox';
 import { formatDistance, formatDuration } from '../utils/mapbox';
 import { BREAKPOINTS, COLORS, Z_INDEX, MAP_LAYOUT } from '../utils/constants';
@@ -20,17 +24,6 @@ export interface RouteEditorProps {
   mode: 'new' | 'edit';
 }
 
-/** Phones get the stops panel as a bottom sheet so the map stays visible above it. */
-const PANEL_PLACEMENT_NARROW: CSSProperties = {
-  position: 'fixed',
-  top: 'auto',
-  right: '0.5rem',
-  bottom: '0.5rem',
-  left: '0.5rem',
-  width: 'auto',
-  maxWidth: 'none',
-  maxHeight: '55vh',
-};
 
 const setupInputStyle: CSSProperties = {
   width: '100%',
@@ -42,12 +35,32 @@ const setupInputStyle: CSSProperties = {
   fontWeight: 400,
 };
 
-/** True below the phone breakpoint; updates when the window is resized. */
+/** Delete-undo notice stays up this long. */
+const UNDO_TIMEOUT_MS = 8000;
+
+/** How long after stops change before the driving path is re-planned. */
+const AUTO_PLAN_DELAY_MS = 600;
+
+/** Ids for inputs whose labels must be programmatically tied to them. */
+const FIELD_IDS = {
+  name: 'route-editor-name',
+  description: 'route-editor-description',
+  date: 'route-editor-date',
+  startTime: 'route-editor-start-time',
+  walkingSpeed: 'route-editor-walking-speed',
+  stopDuration: 'route-editor-stop-duration',
+  transitSpeed: 'route-editor-transit-speed',
+  setupName: 'route-setup-name',
+  setupDate: 'route-setup-date',
+  setupStartTime: 'route-setup-start-time',
+} as const;
+
+/** True below the mobile breakpoint (matches the stacked CSS layout); updates on resize. */
+const NARROW_QUERY = `(max-width: ${BREAKPOINTS.mobile - 1}px)`;
 function useNarrowScreen(): boolean {
-  const query = '(max-width: 640px)';
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches);
   useEffect(() => {
-    const media = window.matchMedia(query);
+    const media = window.matchMedia(NARROW_QUERY);
     const onChange = () => setNarrow(media.matches);
     media.addEventListener('change', onChange);
     return () => media.removeEventListener('change', onChange);
@@ -70,10 +83,20 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
   // Set when a save is rejected for billing/permission reasons (402/403) so we
   // can swap the editor for the subscribe screen instead of a dead-end toast.
   const [paywalled, setPaywalled] = useState(false);
-  const [showWaypointModal, setShowWaypointModal] = useState(false);
   const [editingWaypoint, setEditingWaypoint] = useState<Waypoint | null>(null);
-  const [waypointForm, setWaypointForm] = useState({ name: '', notes: '' });
   const [autoZoom, setAutoZoom] = useState(true);
+  // Save feedback: the editor stays open after saving and shows when it last saved.
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // True once the run exists on the server (edit mode, or a new run saved once).
+  const [persisted, setPersisted] = useState(mode === 'edit');
+  // Set when an autosave finds someone else's newer save; autosave then waits
+  // for a manual Save, which asks before overwriting.
+  const [conflictPaused, setConflictPaused] = useState(false);
+  // Last deleted stop and where it was, for the Undo notice.
+  const [lastDeleted, setLastDeleted] = useState<{ waypoint: Waypoint; index: number } | null>(null);
+  // Server timestamp of the version this editor is based on (conflict check).
+  const baseUpdatedAtRef = useRef<string | undefined>(undefined);
+  const savingRef = useRef(false);
   // Set after a successful publish; shows the share modal before leaving.
   const [publishedRoute, setPublishedRoute] = useState<Route | null>(null);
   const [mapCenter, setMapCenter] = useState<[number, number]>(DEFAULT_CENTER);
@@ -121,6 +144,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
     addWaypoint,
     updateWaypoint,
     deleteWaypoint,
+    restoreWaypoint,
     moveWaypoint,
     optimizeRoute,
     tspOptimizeRoute,
@@ -132,7 +156,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
     optimizationError,
     optimizationComparison,
     isDirty,
-    markSaved,
+    applySaved,
   } = useRouteEditor(initialRoute || createNewRoute(user?.brigadeId || '', user?.email));
 
   // Multi-operator presence (#151): announce this editor and see who else has
@@ -160,6 +184,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
       getRoute(routeId).then(route => {
         if (route) {
           loadedRouteIdRef.current = routeId;
+          baseUpdatedAtRef.current = route.updatedAt;
           setInitialRoute(route);
           resetRoute(route);
         } else {
@@ -241,38 +266,80 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
 
   const handleEditWaypoint = useCallback((waypoint: Waypoint) => {
     setEditingWaypoint(waypoint);
-    setWaypointForm({
-      name: waypoint.name || '',
-      notes: waypoint.notes || '',
-    });
-    setShowWaypointModal(true);
   }, []);
 
-  const handleSaveWaypointEdit = useCallback(() => {
-    if (editingWaypoint) {
-      updateWaypoint(editingWaypoint.id, waypointForm);
-      setShowWaypointModal(false);
-      setEditingWaypoint(null);
-      setWaypointForm({ name: '', notes: '' });
-    }
-  }, [editingWaypoint, waypointForm, updateWaypoint]);
+  const closeWaypointModal = useCallback(() => setEditingWaypoint(null), []);
 
-  const handleSave = useCallback(async (shouldPublish = false) => {
+  const handleSaveWaypointEdit = useCallback((values: { name: string; notes: string }) => {
+    if (editingWaypoint) {
+      updateWaypoint(editingWaypoint.id, values);
+      setEditingWaypoint(null);
+    }
+  }, [editingWaypoint, updateWaypoint]);
+
+  // Delete is instant; the notice below offers Undo for the last deleted stop.
+  const handleDeleteWaypoint = useCallback((waypointId: string) => {
+    const sorted = sortWaypoints(route.waypoints);
+    const index = sorted.findIndex(wp => wp.id === waypointId);
+    if (index === -1) return;
+    setLastDeleted({ waypoint: sorted[index], index });
+    deleteWaypoint(waypointId);
+  }, [route.waypoints, deleteWaypoint]);
+
+  const handleUndoDelete = useCallback(() => {
+    if (!lastDeleted) return;
+    restoreWaypoint(lastDeleted.waypoint, lastDeleted.index);
+    setLastDeleted(null);
+  }, [lastDeleted, restoreWaypoint]);
+
+  useEffect(() => {
+    if (!lastDeleted) return;
+    const timer = setTimeout(() => setLastDeleted(null), UNDO_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [lastDeleted]);
+
+  // Plan the driving path automatically whenever the stops change, so
+  // organisers never have to find a "Plan Route" button. A failed attempt for
+  // a given set of stops isn't retried automatically (no request loop when
+  // offline); the Re-plan button retries it.
+  const stopsKey = waypointPathKey(route.waypoints);
+  const autoPlanAttemptedRef = useRef<string | null>(null);
+  const needsPath = route.waypoints.length >= 2 && !route.geometry;
+  useEffect(() => {
+    if (showSetupStep || !needsPath || isOptimizing || optimizationComparison) return;
+    if (autoPlanAttemptedRef.current === stopsKey) return;
+    const timer = setTimeout(() => {
+      autoPlanAttemptedRef.current = stopsKey;
+      void optimizeRoute();
+    }, AUTO_PLAN_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [showSetupStep, needsPath, isOptimizing, optimizationComparison, stopsKey, optimizeRoute]);
+
+  const handleSave = useCallback(async (shouldPublish = false, auto = false) => {
+    if (savingRef.current) return;
     const validation = validate();
     if (!validation.valid) {
-      setSaveError(validation.errors.join(', '));
+      if (!auto) setSaveError(validation.errors.join(', '));
       return;
     }
 
+    savingRef.current = true;
     setIsSaving(true);
     setSaveError(null);
+    const sent = route;
 
     try {
       // Multi-operator conflict detection: warn if someone else saved this
-      // route since we loaded it (last-edit-wins after confirmation).
+      // route since we loaded or last saved it (last-edit-wins after confirmation).
       try {
         const stored = await getRoute(route.id);
-        if (stored?.updatedAt && stored.updatedAt !== route.updatedAt) {
+        const base = persisted ? baseUpdatedAtRef.current : route.updatedAt;
+        if (stored?.updatedAt && stored.updatedAt !== base) {
+          if (auto) {
+            // Never overwrite silently: pause autosave until a manual Save.
+            setConflictPaused(true);
+            return;
+          }
           const who = stored.lastEditedBy?.userName || 'Another member';
           const overwrite = await dialog.confirm({
             title: 'Someone else saved',
@@ -320,15 +387,29 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         shareableLink: shouldPublish ? generateShareableLink(route.id) : route.shareableLink,
       });
 
+      // saveRoute stamps updatedAt/lastEditedBy onto the object it is given.
       await saveRoute(routeToSave);
-      markSaved();
+      const saved: Route = { ...routeToSave };
+      // The server stamps its own updatedAt; read it back so the next save's
+      // conflict check compares against this save, not the original load.
+      try {
+        const fresh = await getRoute(saved.id);
+        baseUpdatedAtRef.current = fresh?.updatedAt ?? saved.updatedAt;
+      } catch {
+        baseUpdatedAtRef.current = saved.updatedAt;
+      }
+
+      // Stay on the page: take the stored route back into the editor and
+      // show when it was saved.
+      applySaved(sent, saved);
+      setPersisted(true);
+      setConflictPaused(false);
+      setSavedAt(new Date());
 
       if (shouldPublish) {
         // Publishing is the moment of highest sharing intent — surface the
         // share link + QR right here instead of a blocking alert().
-        setPublishedRoute(routeToSave);
-      } else {
-        navigate('/dashboard');
+        setPublishedRoute(saved);
       }
     } catch (error) {
       // Entitlement/permission rejection (lapsed mid-session): swap to the
@@ -338,11 +419,27 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         setPaywalled(true);
         return;
       }
-      setSaveError(error instanceof Error ? error.message : 'Failed to save route');
+      const message = error instanceof Error ? error.message : 'Failed to save route';
+      setSaveError(auto ? `Autosave failed: ${message}` : message);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
-  }, [route, validate, saveRoute, getRoute, navigate, markSaved, dialog]);
+  }, [route, validate, saveRoute, getRoute, applySaved, dialog, persisted]);
+
+  // Autosave existing draft runs a short while after the last edit.
+  const autosaveEnabled = canAutosave({
+    persisted,
+    status: route.status,
+    isDirty,
+    isSaving,
+    isPlanning: isOptimizing,
+    otherEditors: activeEditors.length,
+    conflictPaused,
+    valid: validate().valid,
+  }) && !showSetupStep;
+  const autosave = useCallback(() => { void handleSave(false, true); }, [handleSave]);
+  useAutosave({ enabled: autosaveEnabled, changeKey: JSON.stringify(route), save: autosave });
 
   const handleSaveAsTemplate = useCallback(async () => {
     if (!route.name.trim()) {
@@ -404,6 +501,162 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
     );
   }
 
+  // ---- Status + actions (header on wide screens, sticky bottom bar on phones) ----
+  const publishBlocker = getPublishBlocker(route, { isPlanning: isOptimizing });
+  const canPublish = canPublishRoute(route) && !isOptimizing;
+  const planFailed = needsPath && !isOptimizing && !!optimizationError;
+  const saveStatusText = isSaving
+    ? 'Saving…'
+    : conflictPaused
+      ? 'Someone else saved — autosave paused'
+      : isDirty
+        ? (autosaveEnabled ? 'Unsaved changes — autosaving' : 'Unsaved changes')
+        : savedAt
+          ? formatSavedAt(savedAt)
+          : persisted ? 'All changes saved' : 'Not saved yet';
+
+  const statusLine = (
+    <div
+      className="route-editor-status"
+      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem 0.75rem', fontSize: '0.8125rem' }}
+    >
+      <span role="status" aria-live="polite" style={{ color: 'var(--neutral-600)', fontWeight: 600 }}>
+        {saveStatusText}
+      </span>
+      {publishBlocker && (
+        <span id="route-editor-publish-blocker" style={{ color: COLORS.summerGoldText, fontWeight: 600 }}>
+          {publishBlocker}
+          {planFailed && (
+            <>
+              {' '}
+              <button
+                type="button"
+                onClick={() => { void optimizeRoute(); }}
+                style={{
+                  marginLeft: '0.25rem',
+                  padding: '0.125rem 0.5rem',
+                  border: `1px solid ${COLORS.summerGoldText}`,
+                  borderRadius: '6px',
+                  background: 'white',
+                  color: COLORS.summerGoldText,
+                  fontWeight: 700,
+                  fontSize: '0.8125rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Re-plan
+              </button>
+            </>
+          )}
+        </span>
+      )}
+    </div>
+  );
+
+  const navigateButton = route.geometry && route.navigationSteps && route.navigationSteps.length > 0 ? (
+    <button
+      type="button"
+      onClick={handleNavigateToRun}
+      style={{
+        padding: '0.5rem 1rem',
+        border: 'none',
+        borderRadius: '8px',
+        background: `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`,
+        color: 'white',
+        cursor: 'pointer',
+        fontWeight: 600,
+        fontSize: '0.875rem',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      🧭 Navigate
+    </button>
+  ) : null;
+
+  const templateEnabled = !isSavingTemplate && !!route.name.trim();
+  const templateButton = (
+    // Enabled: solid dark-blue outline button (unmistakably clickable).
+    // Disabled: grey text + grey border, matching disabled Publish.
+    <button
+      type="button"
+      onClick={handleSaveAsTemplate}
+      disabled={!templateEnabled}
+      title={route.name.trim() ? 'Save as a reusable template' : 'Enter a route name first'}
+      style={{
+        padding: '0.5rem 1rem',
+        border: `2px solid ${route.name.trim() ? '#0277BD' : COLORS.neutral300}`,
+        borderRadius: '8px',
+        background: 'white',
+        color: route.name.trim() ? '#0277BD' : '#9e9e9e',
+        cursor: templateEnabled ? 'pointer' : 'not-allowed',
+        fontWeight: 700,
+        fontSize: '0.875rem',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {isSavingTemplate ? 'Saving...' : '📋 Save as Template'}
+    </button>
+  );
+
+  const closeShareModal = () => setPublishedRoute(null);
+
+  const actionButtonBase: CSSProperties = {
+    padding: '0.5rem 1rem',
+    borderRadius: '8px',
+    fontWeight: 600,
+    fontSize: '0.875rem',
+    whiteSpace: 'nowrap',
+    minHeight: '40px',
+  };
+
+  const coreActions = (
+    <>
+      <button
+        type="button"
+        onClick={handleCancel}
+        style={{
+          ...actionButtonBase,
+          border: '1px solid #e0e0e0',
+          background: 'white',
+          color: 'var(--neutral-900)',
+          cursor: 'pointer',
+          fontWeight: 500,
+        }}
+      >
+        Close
+      </button>
+      <button
+        type="button"
+        onClick={() => handleSave(false)}
+        disabled={isSaving}
+        style={{
+          ...actionButtonBase,
+          border: 'none',
+          backgroundColor: COLORS.summerGold,
+          color: COLORS.neutral900,
+          cursor: isSaving ? 'not-allowed' : 'pointer',
+        }}
+      >
+        {isSaving ? 'Saving...' : 'Save'}
+      </button>
+      <button
+        type="button"
+        onClick={() => handleSave(true)}
+        disabled={isSaving || !canPublish}
+        aria-describedby={publishBlocker ? 'route-editor-publish-blocker' : undefined}
+        style={{
+          ...actionButtonBase,
+          border: 'none',
+          backgroundColor: canPublish ? COLORS.christmasGreenText : COLORS.neutral300,
+          color: canPublish ? 'white' : '#757575',
+          cursor: isSaving || !canPublish ? 'not-allowed' : 'pointer',
+        }}
+      >
+        Publish
+      </button>
+    </>
+  );
+
   return (
     <div
       className="route-editor-container full-viewport"
@@ -443,127 +696,59 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         border: '2px solid var(--summer-gold)',
         zIndex: 1000,
       }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: '1 1 auto', minWidth: '200px' }}>
-            <h1 style={{ 
-              margin: 0, 
-              fontSize: '1.25rem', 
-              color: 'var(--fire-red)', 
-              whiteSpace: 'nowrap',
-              fontFamily: 'var(--font-heading)',
-              textShadow: '1px 1px 2px rgba(0,0,0,0.1)',
-            }}>
-              {mode === 'new' ? '➕ Create Route' : '✏️ Edit Route'}
-            </h1>
-            {route.geometry && (
-              <div style={{ 
-                display: 'flex', 
-                gap: '1rem', 
-                fontSize: '0.875rem',
-                color: '#616161',
-                marginLeft: '1rem',
-              }}>
-                <span><span aria-hidden="true">📍</span> {route.waypoints.length} stops</span>
-                {route.distance && <span><span aria-hidden="true">🛣️</span> {formatDistance(route.distance)}</span>}
-                {route.estimatedDuration && <span><span aria-hidden="true">⏱️</span> {formatDuration(route.estimatedDuration)}</span>}
-              </div>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {route.geometry && route.navigationSteps && route.navigationSteps.length > 0 && (
-              <button
-                onClick={handleNavigateToRun}
-                style={{
-                  padding: '0.5rem 1rem',
-                  border: 'none',
-                  borderRadius: '8px',
-                  background: `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`,
-                  color: 'white',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '0.875rem',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                🧭 Navigate
-              </button>
-            )}
-            <button
-              onClick={handleCancel}
-              style={{
-                padding: '0.5rem 1rem',
-                border: '1px solid #e0e0e0',
-                borderRadius: '8px',
-                background: 'white',
-                color: 'var(--neutral-900)',
-                cursor: 'pointer',
-                fontWeight: 500,
-                fontSize: '0.875rem',
-              }}
-            >
-              Cancel
-            </button>
-            {/* Enabled: solid dark-blue outline button (unmistakably clickable).
-                Disabled: grey text + grey border, matching disabled Publish. */}
-            <button
-              onClick={handleSaveAsTemplate}
-              disabled={isSavingTemplate || !route.name.trim()}
-              title={route.name.trim() ? 'Save as a reusable template' : 'Enter a route name first'}
-              style={{
-                padding: '0.5rem 1rem',
-                border: `2px solid ${route.name.trim() ? '#0277BD' : COLORS.neutral300}`,
-                borderRadius: '8px',
-                background: 'white',
-                color: route.name.trim() ? '#0277BD' : '#9e9e9e',
-                cursor: (isSavingTemplate || !route.name.trim()) ? 'not-allowed' : 'pointer',
-                fontWeight: 700,
-                fontSize: '0.875rem',
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem 1rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: '1 1 auto', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem 1rem', flexWrap: 'wrap', minWidth: 0 }}>
+              <h1 className="route-editor-title" style={{
+                margin: 0,
+                fontSize: '1.25rem',
+                color: 'var(--fire-red)',
                 whiteSpace: 'nowrap',
-              }}
-            >
-              {isSavingTemplate ? 'Saving...' : '📋 Save as Template'}
-            </button>
-            <button
-              onClick={() => handleSave(false)}
-              disabled={isSaving}
-              style={{
-                padding: '0.5rem 1rem',
-                border: 'none',
-                borderRadius: '8px',
-                backgroundColor: COLORS.summerGold,
-                color: COLORS.neutral900,
-                cursor: isSaving ? 'not-allowed' : 'pointer',
-                fontWeight: 600,
-                fontSize: '0.875rem',
-              }}
-            >
-              {isSaving ? 'Saving...' : 'Save'}
-            </button>
-            <button
-              onClick={() => handleSave(true)}
-              disabled={isSaving || !canPublishRoute(route)}
-              style={{
-                padding: '0.5rem 1rem',
-                border: 'none',
-                borderRadius: '8px',
-                backgroundColor: canPublishRoute(route) ? COLORS.christmasGreenText : COLORS.neutral300,
-                color: canPublishRoute(route) ? 'white' : '#757575',
-                cursor: isSaving || !canPublishRoute(route) ? 'not-allowed' : 'pointer',
-                fontWeight: 600,
-                fontSize: '0.875rem',
-              }}
-              title={canPublishRoute(route) ? 'Publish route' : getPublishBlockReason(route)}
-            >
-              Publish
-            </button>
+                fontFamily: 'var(--font-heading)',
+                textShadow: '1px 1px 2px rgba(0,0,0,0.1)',
+              }}>
+                {mode === 'new' ? '➕ Create Route' : '✏️ Edit Route'}
+              </h1>
+              {route.geometry && (
+                <div style={{
+                  display: 'flex',
+                  gap: '0.75rem',
+                  fontSize: '0.875rem',
+                  color: '#616161',
+                  whiteSpace: 'nowrap',
+                }}>
+                  <span><span aria-hidden="true">📍</span> {route.waypoints.length} stops</span>
+                  {route.distance && <span><span aria-hidden="true">🛣️</span> {formatDistance(route.distance)}</span>}
+                  {route.estimatedDuration && <span><span aria-hidden="true">⏱️</span> {formatDuration(route.estimatedDuration)}</span>}
+                </div>
+              )}
+            </div>
+            {!isNarrow && statusLine}
           </div>
+          {!isNarrow && (
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {navigateButton}
+              {templateButton}
+              {coreActions}
+            </div>
+          )}
+          {/* Phones during setup: the bottom bar is hidden, so keep a way out. */}
+          {isNarrow && showSetupStep && (
+            <button
+              type="button"
+              onClick={handleCancel}
+              style={{ ...actionButtonBase, border: '1px solid #e0e0e0', background: 'white', color: 'var(--neutral-900)', cursor: 'pointer' }}
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
 
       {saveError && (
         <div style={{
           position: 'absolute',
-          top: '6rem',
+          top: '7rem',
           left: '50%',
           transform: 'translateX(-50%)',
           padding: '1rem 1.5rem',
@@ -584,7 +769,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           role="status"
           style={{
             position: 'absolute',
-            top: '6rem',
+            top: '7rem',
             right: '1rem',
             padding: '0.6rem 1rem',
             backgroundColor: 'rgba(255, 249, 230, 0.95)',
@@ -633,7 +818,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           }}
           style={{
             position: 'absolute',
-            top: isNarrow ? 'auto' : '6rem',
+            top: isNarrow ? 'auto' : '7rem',
             right: '1rem',
             bottom: isNarrow ? '0.5rem' : 'auto',
             left: isNarrow ? '0.5rem' : 'auto',
@@ -655,9 +840,10 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--neutral-600)' }}>
             Name it and choose when it starts. Then add stops by searching an address or clicking the map.
           </p>
-          <label style={{ display: 'grid', gap: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}>
+          <label htmlFor={FIELD_IDS.setupName} style={{ display: 'grid', gap: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}>
             Run name
             <input
+              id={FIELD_IDS.setupName}
               type="text"
               value={route.name}
               onChange={(e) => updateMetadata({ name: e.target.value })}
@@ -668,9 +854,10 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
             />
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-            <label style={{ display: 'grid', gap: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}>
+            <label htmlFor={FIELD_IDS.setupDate} style={{ display: 'grid', gap: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}>
               Date
               <input
+                id={FIELD_IDS.setupDate}
                 type="date"
                 value={route.date}
                 onChange={(e) => updateMetadata({ date: e.target.value })}
@@ -678,9 +865,10 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                 style={setupInputStyle}
               />
             </label>
-            <label style={{ display: 'grid', gap: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}>
+            <label htmlFor={FIELD_IDS.setupStartTime} style={{ display: 'grid', gap: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}>
               Start time
               <input
+                id={FIELD_IDS.setupStartTime}
                 type="time"
                 value={route.startTime}
                 onChange={(e) => updateMetadata({ startTime: e.target.value })}
@@ -734,7 +922,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         className="route-editor-sidebar"
         style={{
         position: 'absolute',
-        top: '6rem',
+        top: '7rem',
         right: '1rem',
         bottom: '1rem',
         width: 'min(400px, calc(100vw - 2rem))',
@@ -749,7 +937,6 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         flexDirection: 'column',
         gap: '1.5rem',
         zIndex: 900, // Lower than map controls (which are typically 1000)
-        ...(isNarrow ? PANEL_PLACEMENT_NARROW : {}),
         display: showSetupStep ? 'none' : 'flex',
       }}>
         {/* Route Metadata Form */}
@@ -768,10 +955,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
+              <label htmlFor={FIELD_IDS.name} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
                 Route Name *
               </label>
               <input
+                id={FIELD_IDS.name}
                 type="text"
                 value={route.name}
                 onChange={(e) => updateMetadata({ name: e.target.value })}
@@ -788,10 +976,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
             </div>
 
             <div>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
+              <label htmlFor={FIELD_IDS.description} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
                 Description
               </label>
               <textarea
+                id={FIELD_IDS.description}
                 value={route.description || ''}
                 onChange={(e) => updateMetadata({ description: e.target.value })}
                 placeholder="Brief description of the route..."
@@ -811,10 +1000,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
+                <label htmlFor={FIELD_IDS.date} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
                   Date *
                 </label>
                 <input
+                  id={FIELD_IDS.date}
                   type="date"
                   value={route.date}
                   onChange={(e) => updateMetadata({ date: e.target.value })}
@@ -835,10 +1025,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
               </div>
 
               <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
+                <label htmlFor={FIELD_IDS.startTime} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
                   Start Time *
                 </label>
                 <input
+                  id={FIELD_IDS.startTime}
                   type="time"
                   value={route.startTime}
                   onChange={(e) => updateMetadata({ startTime: e.target.value })}
@@ -899,7 +1090,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
             waypoints={route.waypoints}
             onReorder={moveWaypoint}
             onEdit={handleEditWaypoint}
-            onDelete={deleteWaypoint}
+            onDelete={handleDeleteWaypoint}
             editable={true}
             showETA={!!route.geometry && !!route.navigationSteps}
           />
@@ -920,32 +1111,15 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           </h3>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {/* Plan Route Button — only shown when no geometry yet */}
-            {route.waypoints.length >= 2 && !route.geometry && !optimizationComparison && (
-              <button
-                onClick={optimizeRoute}
-                disabled={isOptimizing}
-                style={{
-                  width: '100%',
-                  padding: '0.875rem 1.5rem',
-                  background: isOptimizing 
-                    ? 'linear-gradient(135deg, #9e9e9e 0%, #757575 100%)' 
-                    : 'linear-gradient(135deg, #D32F2F 0%, #B71C1C 100%)',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '12px',
-                  fontWeight: 600,
-                  fontSize: '1rem',
-                  cursor: isOptimizing ? 'not-allowed' : 'pointer',
-                  boxShadow: '0 4px 12px rgba(211, 47, 47, 0.4)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.5rem',
-                }}
-              >
-                {isOptimizing ? '🔄 Planning...' : '🗺️ Plan Route'}
-              </button>
+            {/* The driving path is planned automatically as stops change; a
+                Re-plan control appears beside Publish only if planning fails.
+                On phones, Navigate and Save as Template live here so the
+                bottom action bar stays to one row. */}
+            {isNarrow && (navigateButton || templateButton) && (
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {navigateButton}
+                {templateButton}
+              </div>
             )}
 
             {/* Optimize Route Order Button — shown when 3+ waypoints */}
@@ -1161,10 +1335,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           </summary>
           <div style={{ marginTop: '1rem', display: 'grid', gap: '1rem' }}>
             <div>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#616161' }}>
+              <label htmlFor={FIELD_IDS.walkingSpeed} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#616161' }}>
                 Walking Speed (km/h)
               </label>
               <input
+                id={FIELD_IDS.walkingSpeed}
                 type="number"
                 min="1"
                 max="10"
@@ -1174,7 +1349,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   navigationSettings: {
                     ...DEFAULT_NAVIGATION_SETTINGS,
                     ...route.navigationSettings,
-                    walkingSpeedKmh: parseFloat(e.target.value) || DEFAULT_NAVIGATION_SETTINGS.walkingSpeedKmh,
+                    walkingSpeedKmh: parseNumberInput(e.target.value, DEFAULT_NAVIGATION_SETTINGS.walkingSpeedKmh),
                   }
                 })}
                 style={{
@@ -1191,10 +1366,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
               </p>
             </div>
             <div>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#616161' }}>
+              <label htmlFor={FIELD_IDS.stopDuration} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#616161' }}>
                 Stop Duration (minutes)
               </label>
               <input
+                id={FIELD_IDS.stopDuration}
                 type="number"
                 min="0"
                 max="30"
@@ -1204,7 +1380,8 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   navigationSettings: {
                     ...DEFAULT_NAVIGATION_SETTINGS,
                     ...route.navigationSettings,
-                    stopDurationMinutes: parseInt(e.target.value) || DEFAULT_NAVIGATION_SETTINGS.stopDurationMinutes,
+                    // 0 is valid: a drive-past run with no stopping time.
+                    stopDurationMinutes: parseNumberInput(e.target.value, DEFAULT_NAVIGATION_SETTINGS.stopDurationMinutes, { allowZero: true, integer: true }),
                   }
                 })}
                 style={{
@@ -1221,10 +1398,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
               </p>
             </div>
             <div>
-              <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#616161' }}>
+              <label htmlFor={FIELD_IDS.transitSpeed} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#616161' }}>
                 Transit Speed (km/h)
               </label>
               <input
+                id={FIELD_IDS.transitSpeed}
                 type="number"
                 min="40"
                 max="100"
@@ -1234,7 +1412,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   navigationSettings: {
                     ...DEFAULT_NAVIGATION_SETTINGS,
                     ...route.navigationSettings,
-                    transitSpeedKmh: parseInt(e.target.value) || DEFAULT_NAVIGATION_SETTINGS.transitSpeedKmh,
+                    transitSpeedKmh: parseNumberInput(e.target.value, DEFAULT_NAVIGATION_SETTINGS.transitSpeedKmh, { integer: true }),
                   }
                 })}
                 style={{
@@ -1264,157 +1442,145 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
               overflow-y: auto;
               overflow-x: hidden;
             }
-            
+
             .route-editor-map {
               position: relative !important;
               inset: auto !important;
-              height: 400px;
+              height: 45vh;
+              min-height: 260px;
               flex-shrink: 0;
               order: 2;
             }
-            
+
+            /* Compact one-row header; the actions live in the bottom bar. */
             .route-editor-header {
               position: relative !important;
               top: auto !important;
               left: auto !important;
               right: auto !important;
               margin: 0;
-              border-radius: 0;
+              padding: 0.5rem 0.75rem !important;
+              border: none !important;
+              border-bottom: 2px solid var(--summer-gold) !important;
+              border-radius: 0 !important;
               order: 1;
               box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
             }
-            
+
+            .route-editor-title {
+              font-size: 1.05rem !important;
+            }
+
             .route-editor-sidebar {
               position: relative !important;
               top: auto !important;
               right: auto !important;
               bottom: auto !important;
+              left: auto !important;
               width: 100% !important;
+              max-width: none !important;
               max-height: none !important;
+              box-sizing: border-box;
+              overflow: visible !important;
+              padding: 1rem !important;
+              border: none !important;
               border-radius: 0;
               order: 3;
+              flex-shrink: 0;
               box-shadow: none;
-              border-top: 1px solid #e0e0e0;
+              border-top: 1px solid #e0e0e0 !important;
             }
           }
         `}
       </style>
 
-      {/* Waypoint Edit Modal */}
-      {showWaypointModal && editingWaypoint && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 2000,
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '2rem',
-            borderRadius: '16px',
-            maxWidth: '500px',
-            width: '90%',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
-          }}>
-            <h3 style={{ margin: '0 0 1.5rem 0' }}>Edit Waypoint</h3>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
-                  Name
-                </label>
-                <input
-                  type="text"
-                  value={waypointForm.name}
-                  onChange={(e) => setWaypointForm({ ...waypointForm, name: e.target.value })}
-                  placeholder="e.g., Town Square"
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #e0e0e0',
-                    borderRadius: '8px',
-                    fontSize: '1rem',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
-                  Notes
-                </label>
-                <textarea
-                  value={waypointForm.notes}
-                  onChange={(e) => setWaypointForm({ ...waypointForm, notes: e.target.value })}
-                  placeholder="Any additional notes..."
-                  rows={3}
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    border: '1px solid #e0e0e0',
-                    borderRadius: '8px',
-                    fontSize: '1rem',
-                    fontFamily: 'inherit',
-                    resize: 'vertical',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-              <button
-                onClick={() => {
-                  setShowWaypointModal(false);
-                  setEditingWaypoint(null);
-                  setWaypointForm({ name: '', notes: '' });
-                }}
-                style={{
-                  padding: '0.75rem 1.5rem',
-                  border: '1px solid #e0e0e0',
-                  borderRadius: '8px',
-                  background: 'white',
-                  color: 'var(--neutral-900)',
-                  cursor: 'pointer',
-                  fontWeight: 500,
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveWaypointEdit}
-                style={{
-                  padding: '0.75rem 1.5rem',
-                  border: 'none',
-                  borderRadius: '8px',
-                  backgroundColor: COLORS.fireRed,
-                  color: 'white',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                Save
-              </button>
-            </div>
+      {/* Phones: compact sticky bottom action bar with the save status and
+          the publish blocker always visible above the buttons. */}
+      {isNarrow && !showSetupStep && (
+        <div
+          className="route-editor-actionbar"
+          style={{
+            order: 4,
+            position: 'sticky',
+            bottom: 0,
+            zIndex: 1000,
+            backgroundColor: 'var(--surface-raised)',
+            borderTop: '1px solid #e0e0e0',
+            boxShadow: '0 -2px 8px rgba(0, 0, 0, 0.1)',
+            padding: '0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom))',
+            display: 'grid',
+            gap: '0.375rem',
+          }}
+        >
+          {statusLine}
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 1fr', gap: '0.5rem' }}>
+            {coreActions}
           </div>
         </div>
       )}
 
-      {/* Post-publish share moment: link + QR while sharing intent is highest */}
+      {/* Undo for the last deleted stop (in-page, not a browser alert) */}
+      {lastDeleted && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: isNarrow ? '7.5rem' : '1.5rem',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            padding: '0.625rem 0.75rem 0.625rem 1rem',
+            backgroundColor: COLORS.neutral900,
+            color: 'white',
+            borderRadius: '10px',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
+            zIndex: 1500,
+            maxWidth: 'calc(100vw - 2rem)',
+            fontSize: '0.875rem',
+          }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Removed {lastDeleted.waypoint.name || `stop ${lastDeleted.index + 1}`}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoDelete}
+            style={{
+              padding: '0.375rem 0.75rem',
+              border: '1px solid white',
+              borderRadius: '6px',
+              background: 'transparent',
+              color: 'white',
+              fontWeight: 700,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
+
+      {/* Stop edit dialog */}
+      {editingWaypoint && (
+        <WaypointEditModal
+          key={editingWaypoint.id}
+          initialName={editingWaypoint.name || ''}
+          initialNotes={editingWaypoint.notes || ''}
+          onSave={handleSaveWaypointEdit}
+          onClose={closeWaypointModal}
+        />
+      )}
+
+      {/* Post-publish share moment: link + QR while sharing intent is highest.
+          Closing it returns to the editor, which now shows the run as published. */}
       {publishedRoute && (
         <ShareModal
           route={publishedRoute}
           isOpen={true}
-          onClose={() => {
-            setPublishedRoute(null);
-            navigate('/dashboard');
-          }}
+          onClose={closeShareModal}
         />
       )}
     </div>

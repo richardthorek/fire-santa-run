@@ -98,6 +98,34 @@ describe('useRouteEditor — unsaved changes tracking', () => {
     expect(result.current.route.name).toBe('Initial');
   });
 
+  it('applySaved takes the stored route when nothing changed during the save', () => {
+    const { result } = renderHook(() => useRouteEditor(makeRoute()));
+    act(() => {
+      result.current.updateMetadata({ name: 'Edited' });
+    });
+    const sent = result.current.route;
+    const saved = { ...sent, status: 'published' as const, updatedAt: '2099-01-01T00:00:00Z' };
+    act(() => {
+      result.current.applySaved(sent, saved);
+    });
+    expect(result.current.route).toEqual(saved);
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it('applySaved keeps edits made during the save and stays dirty', () => {
+    const { result } = renderHook(() => useRouteEditor(makeRoute()));
+    const sent = result.current.route;
+    act(() => {
+      result.current.updateMetadata({ name: 'Typed while saving' });
+    });
+    act(() => {
+      result.current.applySaved(sent, { ...sent, status: 'published' });
+    });
+    expect(result.current.route.name).toBe('Typed while saving');
+    expect(result.current.route.status).toBe('published');
+    expect(result.current.isDirty).toBe(true);
+  });
+
   it('remains dirty after further edits following a save', () => {
     const { result } = renderHook(() => useRouteEditor(makeRoute()));
 
@@ -114,5 +142,43 @@ describe('useRouteEditor — unsaved changes tracking', () => {
     });
 
     expect(result.current.isDirty).toBe(true);
+  });
+});
+
+describe('useRouteEditor — stop edits', () => {
+  const geometry = { type: 'LineString' as const, coordinates: [[151, -33], [151.1, -33.1]] as [number, number][] };
+  const stops = [
+    { id: 'a', coordinates: [151, -33] as [number, number], order: 0, isCompleted: false, name: 'A' },
+    { id: 'b', coordinates: [151.1, -33.1] as [number, number], order: 1, isCompleted: false, name: 'B' },
+    { id: 'c', coordinates: [151.2, -33.2] as [number, number], order: 2, isCompleted: false, name: 'C' },
+  ];
+
+  it('renaming a stop keeps the planned driving path', () => {
+    const { result } = renderHook(() => useRouteEditor(makeRoute({ waypoints: stops, geometry })));
+    act(() => {
+      result.current.updateWaypoint('b', { name: 'Bakery', notes: 'park out front' });
+    });
+    expect(result.current.route.geometry).toEqual(geometry);
+    expect(result.current.route.waypoints.find(w => w.id === 'b')?.name).toBe('Bakery');
+  });
+
+  it('moving a stop clears the path so it is re-planned', () => {
+    const { result } = renderHook(() => useRouteEditor(makeRoute({ waypoints: stops, geometry })));
+    act(() => {
+      result.current.updateWaypoint('b', { coordinates: [150, -34] });
+    });
+    expect(result.current.route.geometry).toBeUndefined();
+  });
+
+  it('restoreWaypoint puts a deleted stop back in its old position', () => {
+    const { result } = renderHook(() => useRouteEditor(makeRoute({ waypoints: stops })));
+    act(() => {
+      result.current.deleteWaypoint('b');
+    });
+    expect(result.current.route.waypoints.map(w => w.id)).toEqual(['a', 'c']);
+    act(() => {
+      result.current.restoreWaypoint(stops[1], 1);
+    });
+    expect(result.current.route.waypoints.map(w => [w.id, w.order])).toEqual([['a', 0], ['b', 1], ['c', 2]]);
   });
 });
