@@ -235,7 +235,7 @@ export async function getDirections(
     data = await response.json();
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new Error(`Directions request timed out after ${timeoutMs} ms`);
+      throw new Error(`Directions request timed out after ${timeoutMs} ms`, { cause: error });
     }
     throw error;
   } finally {
