@@ -167,6 +167,27 @@ describe('useNavigation: one leg at a time', () => {
     expect(mockGetDirections).toHaveBeenCalledWith([START, STATION], { bearings: [null, null] });
   });
 
+  it('retries once without the bearing when Mapbox fails with it', async () => {
+    mockGetDirections.mockRejectedValueOnce(new Error('No route found'));
+    const { result } = await startRun();
+    await flush();
+    expect(mockGetDirections).toHaveBeenCalledTimes(2);
+    expect(mockGetDirections).toHaveBeenNthCalledWith(1, [START, STATION], { bearings: [90, null] });
+    expect(mockGetDirections).toHaveBeenNthCalledWith(2, [START, STATION]);
+    expect(result.current.leg?.stopId).toBe('wp-0');
+  });
+
+  it('makes only the one extra try, then waits for the retry, when both tries fail', async () => {
+    mockGetDirections.mockRejectedValue(new Error('offline'));
+    const { result, rerender } = await startRun();
+    await flush();
+    expect(mockGetDirections).toHaveBeenCalledTimes(2);
+    await tick(rerender, START, { heading: 90 });
+    expect(mockGetDirections).toHaveBeenCalledTimes(2);
+    expect(result.current.leg).toBeNull();
+    expect(result.current.navigationState.isLoadingLeg).toBe(false);
+  });
+
   it('shows the leg’s own turn once under way', async () => {
     const { result, rerender } = await startRun();
     // ~50 m along the leg, short of the halfway turn.
@@ -442,6 +463,7 @@ describe('useNavigation: off route, measured against the current leg', () => {
   it('retries a leg request that timed out, after the retry wait', async () => {
     mockGetDirections.mockRejectedValueOnce(new Error('Directions request timed out after 10000 ms'));
     const { result, rerender } = await startRun({}, NORTH, null);
+    // No heading, so no extra try without one.
     expect(mockGetDirections).toHaveBeenCalledTimes(1);
     expect(result.current.leg).toBeNull();
     expect(result.current.navigationState.isLoadingLeg).toBe(false);

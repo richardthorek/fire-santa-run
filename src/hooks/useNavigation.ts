@@ -391,7 +391,16 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     const { coordinates, bearings } = buildLegRequest(origin.coordinates, stop, origin.heading);
 
     try {
-      const directions = await getDirections(coordinates, { bearings });
+      let directions: Awaited<ReturnType<typeof getDirections>>;
+      try {
+        directions = await getDirections(coordinates, { bearings });
+      } catch (error) {
+        // A heading can rule out every road near the truck (e.g. facing into
+        // a yard). Try once more without it before waiting LEG_RETRY_MS.
+        if (!bearings.some(b => b !== null) || seq !== legSeqRef.current) throw error;
+        console.warn('Directions failed with the heading; retrying without it:', error);
+        directions = await getDirections(coordinates);
+      }
       if (seq !== legSeqRef.current || finishedIdsRef.current.has(stop.id)) return; // superseded
 
       legFailureRef.current = null;
