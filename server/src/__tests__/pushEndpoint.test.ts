@@ -103,3 +103,27 @@ describe('POST /api/push/subscribe', () => {
     expect(upsertEntity).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/push/public-key', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('answers 200 with a null key when push is not configured (no console 404)', async () => {
+    vi.stubEnv('VAPID_PUBLIC_KEY', '');
+    vi.stubEnv('VAPID_PRIVATE_KEY', '');
+    const { pushRouter } = await import('../routes/push');
+    const res = await pushRouter.request('/public-key');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ publicKey: null, configured: false });
+  });
+
+  it('returns the key when push is configured', async () => {
+    vi.stubEnv('VAPID_PUBLIC_KEY', 'test-public-key');
+    vi.stubEnv('VAPID_PRIVATE_KEY', 'test-private-key');
+    const { pushRouter } = await import('../routes/push');
+    const res = await pushRouter.request('/public-key');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ publicKey: 'test-public-key', configured: true });
+  });
+});

@@ -1,9 +1,9 @@
 /**
  * Client helpers for "notify me when Santa starts" (Web Push).
  *
- * The server exposes its VAPID public key at GET /api/push/public-key; a 404
- * means push isn't configured for this deployment and the UI should hide the
- * notify button. Subscriptions are stored per-route server-side and fired on
+ * The server exposes its VAPID public key at GET /api/push/public-key; a null
+ * key (or a 404 from older servers) means push isn't configured for this
+ * deployment and the UI should hide the notify button. Subscriptions are stored per-route server-side and fired on
  * the run's first location broadcast.
  */
 
