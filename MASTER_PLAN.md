@@ -674,8 +674,8 @@ before relying on the unified suite login in production.
   Storage account, so test data never touches real brigade data.
 - **December deploy freeze.** Because a revision cutover drops every live
   viewer's WebSocket on the single realtime replica, CI blocks auto-deploy on
-  push during December (override with a `[deploy-anyway]` commit, manual
-  `force_deploy`, or `DEPLOY_FREEZE_OVERRIDE`). See `infra/README.md`.
+  push during December (override only via a manual `force_deploy` run or the
+  `DEPLOY_FREEZE_OVERRIDE` repo variable). See `infra/README.md`.
 - **Nightly backups.** Table Storage has no soft-delete or point-in-time
   restore, so a scheduled job exports every table to the `backups` blob
   container each night; blob soft-delete + versioning protect the exports. Raw

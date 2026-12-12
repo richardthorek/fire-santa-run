@@ -18,7 +18,7 @@
 # runtime from environment variables set on the Container App.
 
 # ---- Stage 1: build the React SPA ----
-FROM node:22.23.4-alpine AS client-build
+FROM node:22.23.4-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS client-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -42,7 +42,7 @@ ENV VITE_DEV_MODE=false \
 RUN npm run build
 
 # ---- Stage 2: build the Hono server ----
-FROM node:22.23.4-alpine AS server-build
+FROM node:22.23.4-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS server-build
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci
@@ -51,7 +51,7 @@ COPY server/src ./src
 RUN npm run build
 
 # ---- Stage 3: runtime ----
-FROM node:22.23.4-alpine AS runtime
+FROM node:22.23.4-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS runtime
 ARG COMMIT_SHA=unknown
 ENV NODE_ENV=production \
     PORT=8080 \
