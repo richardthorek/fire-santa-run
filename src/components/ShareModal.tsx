@@ -4,22 +4,32 @@
  * Can be triggered from Dashboard or other route views
  */
 
-import { useEffect, useRef } from 'react';
-import { SharePanel } from './SharePanel';
-import { COLORS, Z_INDEX } from '../utils/constants';
+import { useContext, useEffect, useRef } from 'react';
+import { SharePanel, type ShareAudience } from './SharePanel';
+import { AuthContext } from '../context/AuthContext';
+import { Z_INDEX } from '../utils/constants';
 import type { Route } from '../types';
 
 export interface ShareModalProps {
   route: Route;
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Who is sharing. Defaults to 'organiser' for a signed-in user and
+   * 'family' otherwise; only organisers see the poster and QR download.
+   */
+  audience?: ShareAudience;
 }
 
 const TITLE_ID = 'share-modal-title';
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function ShareModal({ route, isOpen, onClose }: ShareModalProps) {
+export function ShareModal({ route, isOpen, onClose, audience }: ShareModalProps) {
+  // Read the context directly (not useAuth) so the modal still renders in a
+  // tree without an AuthProvider: that viewer is treated as family.
+  const auth = useContext(AuthContext);
+  const resolvedAudience: ShareAudience = audience ?? (auth?.isAuthenticated ? 'organiser' : 'family');
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -120,8 +130,8 @@ export function ShareModal({ route, isOpen, onClose }: ShareModalProps) {
             height: '44px',
             borderRadius: '50%',
             border: 'none',
-            backgroundColor: COLORS.neutral200,
-            color: COLORS.neutral900,
+            backgroundColor: 'var(--hairline)',
+            color: 'var(--ink)',
             cursor: 'pointer',
             fontSize: '1.25rem',
             display: 'flex',
@@ -129,15 +139,17 @@ export function ShareModal({ route, isOpen, onClose }: ShareModalProps) {
             justifyContent: 'center',
             zIndex: 1,
             transition: 'background-color 0.2s',
+            padding: 0,
+            boxShadow: 'none',
           }}
-          onMouseEnter={(e) => e.currentTarget.style.backgroundColor = COLORS.neutral300}
-          onMouseLeave={(e) => e.currentTarget.style.backgroundColor = COLORS.neutral200}
-          aria-label="Close share modal"
+          onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--slate-300)'}
+          onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'var(--hairline)'}
+          aria-label="Close share dialog"
         >
           ✕
         </button>
 
-        <SharePanel route={route} showPrintButton={true} />
+        <SharePanel route={route} audience={resolvedAudience} />
       </div>
     </div>
   );

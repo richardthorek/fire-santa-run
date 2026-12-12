@@ -53,6 +53,11 @@ export default defineConfig(( env: ConfigEnv ): UserConfig => {
         filename: 'sw.ts',
         // We manage manifest.json in public/ manually
         manifest: false,
+        // useServiceWorker (workbox-window) is the one place that registers
+        // /sw.js. The plugin's auto-injected /registerSW.js registered it a
+        // second time with no .catch, so any failure surfaced as an
+        // "Uncaught (in promise)" console error on every page.
+        injectRegister: false,
         injectManifest: {
           // Precache all JS, CSS, HTML, common image/font formats
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

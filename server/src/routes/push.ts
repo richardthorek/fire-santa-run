@@ -42,13 +42,18 @@ export const pushRouter = new Hono();
 pushRouter.use('/subscribe', rateLimit({ name: 'push-subscribe', limit: 10, windowMs: 60_000 }));
 pushRouter.use('/unsubscribe', rateLimit({ name: 'push-subscribe', limit: 10, windowMs: 60_000 }));
 
-/** Client feature-detects push support: 404 here hides the notify UI. */
+/**
+ * Client feature-detects push support: `publicKey: null` hides the notify UI.
+ * "Not configured" is a normal answer, not a missing resource, so it is a 200:
+ * a 404 here made every tracker and dashboard load log an unexplained
+ * "Failed to load resource: 404" in the browser console.
+ */
 pushRouter.get('/public-key', (c) => {
   const publicKey = getVapidPublicKey();
   if (!publicKey || !isPushConfigured()) {
-    return c.json({ error: 'Push notifications are not configured' }, 404);
+    return c.json({ publicKey: null, configured: false });
   }
-  return c.json({ publicKey });
+  return c.json({ publicKey, configured: true });
 });
 
 pushRouter.post('/subscribe', async (c) => {
