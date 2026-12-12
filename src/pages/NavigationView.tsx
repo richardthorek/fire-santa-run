@@ -17,7 +17,7 @@ import { NavigationStopList } from '../components/NavigationStopList';
 import { BroadcastHealthBanner } from '../components/BroadcastHealthBanner';
 import { useDialog } from '../components/ui/dialogContext';
 import { clearStoredToken } from '../auth/suiteAuth';
-import { ARRIVAL_RADIUS_M, isNearWaypoint, stopDisplayName, type NavigationLegStatus } from '../utils/navigation';
+import { stopDisplayName, type NavigationLegStatus } from '../utils/navigation';
 import { getNavigatorLayout, navCameraPadding } from '../utils/navigatorLayout';
 import { COLORS, TOUCH_TARGET, Z_INDEX } from '../utils/constants';
 import type { Route } from '../types';
@@ -340,11 +340,10 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     [headerBottom, panelHeight, viewportHeight],
   );
 
-  // Done is allowed within the same radius that completes a stop automatically.
-  const canCompleteWaypoint =
-    position !== null &&
-    navigationState.nextWaypoint !== null &&
-    isNearWaypoint(position.coordinates, navigationState.nextWaypoint, ARRIVAL_RADIUS_M);
+  // Done is allowed whenever the truck is within ARRIVAL_RADIUS_M of the
+  // current stop (the hook's canCompleteStop, which the hint matches), not only
+  // when the automatic arrival fires. Further out the stop can be skipped.
+  const canCompleteWaypoint = navigationState.canCompleteCurrentStop;
 
   const legStatus: NavigationLegStatus = !navigationState.nextWaypoint
     ? 'finished'

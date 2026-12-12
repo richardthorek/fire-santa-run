@@ -587,6 +587,25 @@ describe('useNavigation: hold before the next automatic arrival', () => {
     expect(result.current.navigationState.skippedWaypointIds).toEqual(['wp-2']);
   });
 
+  it('enables Done within 75 m of the current stop (74 m yes, 76 m no), before any automatic arrival', async () => {
+    const metresPerDegree = calculateDistance(STATION, [STATION[0] + 0.001, LAT]) / 0.001;
+    const westOfStation = (m: number): LngLat => [STATION[0] - m / metresPerDegree, LAT];
+    const onWaypointComplete = vi.fn();
+    const { result, rerender } = await startRun({ onWaypointComplete });
+
+    await tick(rerender, westOfStation(76));
+    expect(result.current.navigationState.canCompleteCurrentStop).toBe(false);
+
+    await tick(rerender, westOfStation(74));
+    expect(result.current.navigationState.canCompleteCurrentStop).toBe(true);
+    // Not completed for the driver: Done is there to tap.
+    expect(onWaypointComplete).not.toHaveBeenCalled();
+    expect(result.current.navigationState.nextWaypoint?.id).toBe('wp-0');
+
+    await tick(rerender, westOfStation(76));
+    expect(result.current.navigationState.canCompleteCurrentStop).toBe(false);
+  });
+
   it('does not complete stop 0 in the first 20 s, even when starting inside the radius', async () => {
     const onWaypointComplete = vi.fn();
     const atStation: LngLat = [151.1995, LAT]; // ~46 m from stop 0

@@ -27,8 +27,8 @@ import {
   findNextWaypoint,
   formatETA,
   formatHeadToInstruction,
+  canCompleteStop,
   isEffectivelyStopped,
-  isNearWaypoint,
   projectOntoRoute,
   pruneFixHistory,
   stopDisplayName,
@@ -108,6 +108,8 @@ export interface NavigationState {
   /** Minutes ahead (positive) or behind (negative) the planned schedule. */
   scheduleVarianceMinutes: number | null;
   routeProgress: number;
+  /** The driver may tap Done: within ARRIVAL_RADIUS_M of the current stop. */
+  canCompleteCurrentStop: boolean;
   /** Truly off the current leg (debounced). */
   isOffRoute: boolean;
   isRerouting: boolean;
@@ -310,6 +312,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       minutesToNextWaypoint: null,
       scheduleVarianceMinutes: null,
       routeProgress: total > 0 ? (finishedCount / total) * 100 : 0,
+      canCompleteCurrentStop: false,
       isOffRoute: false,
       isRerouting,
       isLoadingLeg,
@@ -356,6 +359,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       minutesToNextWaypoint: minutes,
       scheduleVarianceMinutes,
       routeProgress,
+      canCompleteCurrentStop: canCompleteStop(position.coordinates, currentStop),
       isOffRoute: isOffRouteDebounced,
     };
 
@@ -644,7 +648,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       nextWaypoint &&
       !held &&
       !finishedIdsRef.current.has(nextWaypoint.id) &&
-      isNearWaypoint(position.coordinates, nextWaypoint, ARRIVAL_RADIUS_M)
+      canCompleteStop(position.coordinates, nextWaypoint)
     ) {
       const id = nextWaypoint.id;
       queueMicrotask(() => completeWaypoint(id));

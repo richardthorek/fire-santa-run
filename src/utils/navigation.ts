@@ -496,7 +496,7 @@ export function calculateRouteProgress(
  * threshold. Takes the distance directly (from a `projectOntoRoute` result)
  * so callers doing per-tick matching don't project the same point twice.
  */
-export function isOffRoute(offRouteDistanceMeters: number, thresholdMeters: number = 100): boolean {
+export function isOffRoute(offRouteDistanceMeters: number, thresholdMeters: number): boolean {
   return offRouteDistanceMeters > thresholdMeters;
 }
 
@@ -606,15 +606,29 @@ export function formatETA(date: Date): string {
 }
 
 /**
- * Check if user is near a waypoint
+ * Check if user is near a waypoint. Defaults to the one arrival radius.
  */
 export function isNearWaypoint(
   userLocation: [number, number],
-  waypoint: Waypoint,
-  thresholdMeters: number = 100
+  waypoint: Pick<Waypoint, 'coordinates'>,
+  thresholdMeters: number = ARRIVAL_RADIUS_M
 ): boolean {
   const distance = calculateDistance(userLocation, waypoint.coordinates);
   return distance <= thresholdMeters;
+}
+
+/**
+ * Whether the driver may mark the current stop Done: whenever the truck is
+ * within ARRIVAL_RADIUS_M of it (straight line), the same test the automatic
+ * arrival uses, and what ARRIVAL_HINT tells the driver. Further out the stop
+ * can only be skipped.
+ */
+export function canCompleteStop(
+  position: [number, number] | null | undefined,
+  stop: Pick<Waypoint, 'coordinates'> | null | undefined,
+): boolean {
+  if (!position || !stop) return false;
+  return isNearWaypoint(position, stop, ARRIVAL_RADIUS_M);
 }
 
 /**

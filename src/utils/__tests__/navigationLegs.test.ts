@@ -9,9 +9,12 @@ import {
   ARRIVAL_HINT,
   ARRIVAL_RADIUS_M,
   buildLegRequest,
+  calculateDistance,
+  canCompleteStop,
   composeReroutedPath,
   estimateMinutes,
   formatHeadToInstruction,
+  isNearWaypoint,
   legStatusText,
   stopDisplayName,
   type NavigationLegStatus,
@@ -45,6 +48,28 @@ describe('arrival radius', () => {
   it('is one 75 m constant, used by the Done hint text', () => {
     expect(ARRIVAL_RADIUS_M).toBe(75);
     expect(ARRIVAL_HINT).toBe(`Get within ${ARRIVAL_RADIUS_M} m of the stop`);
+  });
+
+  /** A point `metres` due east of A. */
+  function eastOfA(metres: number): LngLat {
+    const metresPerDegree = calculateDistance(A, [A[0] + 0.001, A[1]]) / 0.001;
+    return [A[0] + metres / metresPerDegree, A[1]];
+  }
+
+  it('enables Done at 74 m and not at 76 m, matching the hint', () => {
+    const at74 = eastOfA(74);
+    const at76 = eastOfA(76);
+    expect(calculateDistance(at74, A)).toBeCloseTo(74, 0);
+    expect(calculateDistance(at76, A)).toBeCloseTo(76, 0);
+    expect(canCompleteStop(at74, waypoints[0])).toBe(true);
+    expect(canCompleteStop(at76, waypoints[0])).toBe(false);
+    expect(canCompleteStop(null, waypoints[0])).toBe(false);
+    expect(canCompleteStop(at74, null)).toBe(false);
+  });
+
+  it('uses the one radius as the default nearness test (no stale 100 m default)', () => {
+    expect(isNearWaypoint(eastOfA(74), waypoints[0])).toBe(true);
+    expect(isNearWaypoint(eastOfA(90), waypoints[0])).toBe(false);
   });
 });
 
