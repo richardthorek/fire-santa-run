@@ -24,14 +24,31 @@ export function NavigationHeader({
   isOffRoute,
   isRerouting,
 }: NavigationHeaderProps) {
+  // The instruction wraps (two lines on a phone) rather than being cut off
+  // with an ellipsis: a half-read street name is worse than a taller banner.
+  const instructionStyle: React.CSSProperties = {
+    fontSize: '1.1875rem',
+    fontWeight: 'bold',
+    lineHeight: 1.25,
+    overflowWrap: 'anywhere',
+  };
+  const distanceStyle: React.CSSProperties = {
+    fontSize: '1rem',
+    fontWeight: 800,
+    marginBottom: '0.125rem',
+    fontVariantNumeric: 'tabular-nums',
+  };
+
   return (
     <div
+      role="region"
+      aria-label="Next turn"
       style={{
-        position: 'absolute',
-        top: FLOATING_PANEL.spacing.edge,
-        left: FLOATING_PANEL.spacing.edge,
-        right: FLOATING_PANEL.spacing.edge,
+        // Positioned by the caller (NavigationView stacks it with the banners
+        // and control rail so nothing overlaps); defaults to in-flow.
+        position: 'relative',
         zIndex: Z_INDEX.floatingPanel,
+        pointerEvents: 'auto',
         // Off-route: deep orange so white text stays AA (#FF7043 was 2.7:1)
         backgroundColor: isOffRoute ? 'rgba(191, 54, 12, 0.95)' : 'rgba(211, 47, 47, 0.95)',
         backdropFilter: FLOATING_PANEL.backdrop.blur,
@@ -52,14 +69,14 @@ export function NavigationHeader({
           backgroundColor: 'rgba(255,255,255,0.2)',
           borderRadius: '12px',
           padding: '0.5rem',
-          width: '64px',
-          height: '64px',
+          width: '56px',
+          height: '56px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <ManeuverIcon type={maneuverType} modifier={maneuverModifier} size={40} />
+        <ManeuverIcon type={maneuverType} modifier={maneuverModifier} size={36} />
       </div>
 
       {/* Instruction Text */}
@@ -73,39 +90,12 @@ export function NavigationHeader({
               Please wait
             </div>
           </>
-        ) : isOffRoute ? (
-          <>
-            <div style={{ fontSize: '0.875rem', opacity: 0.9, marginBottom: '0.25rem' }}>
-              Off Route
-            </div>
-            <div
-              style={{
-                fontSize: '1.25rem',
-                fontWeight: 'bold',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {instruction || 'Continue on route'}
-            </div>
-          </>
         ) : (
           <>
-            <div style={{ fontSize: '0.875rem', opacity: 0.9, marginBottom: '0.25rem' }}>
-              {formatDistance(distance)}
+            <div style={distanceStyle}>
+              {isOffRoute ? `Off route · ${formatDistance(distance)}` : `In ${formatDistance(distance)}`}
             </div>
-            <div
-              style={{
-                fontSize: '1.25rem',
-                fontWeight: 'bold',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {instruction || 'Continue on route'}
-            </div>
+            <div style={instructionStyle}>{instruction || 'Continue on route'}</div>
           </>
         )}
       </div>

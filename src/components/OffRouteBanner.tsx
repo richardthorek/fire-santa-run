@@ -27,10 +27,10 @@ export function OffRouteBanner({
       role="alert"
       aria-live="assertive"
       style={{
-        position: 'absolute',
-        top: '6rem',
-        left: '1rem',
-        right: '1rem',
+        // In-flow: NavigationView places it in the banner stack under the
+        // header. (Absolute positioning here pushed it 6rem below the stack's
+        // own top, over the map and the control rail.)
+        position: 'relative',
         zIndex: Z_INDEX.errorMessage,
         backgroundColor: 'rgba(191, 54, 12, 0.97)', // deep orange: white text 5.6:1 (was #FF7043, 2.7:1)
         backdropFilter: 'blur(10px)',
