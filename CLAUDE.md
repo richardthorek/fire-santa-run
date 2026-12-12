@@ -69,6 +69,11 @@ The product aims for a slick, modern, information-rich UI with a fun Aussie-summ
 
 Production runs on **Azure Container Apps + Hono** (`server/`), scale-to-zero, single container built from the root `Dockerfile`. Both Azure Static Web Apps and Azure App Service are retired — don't reintroduce either as the deploy target. Realtime tracking is native WebSocket fanned out in-process (`server/src/realtime/`), not a managed pub/sub service — see `docs/ARCHITECTURE.md` before touching realtime code, especially the single-replica (`maxReplicas: 1`) constraint.
 
+## Git workflow
+
+- Build on the currently open branch and PR. Don't open a new branch or PR for each change. Open a second PR only when there is a compelling reason, such as an unrelated fix that must ship separately, and say why.
+- Keep one open PR per workstream. Before opening a PR, check for an open one that covers the same work and add commits to it instead.
+
 ## Don't
 
 - Don't create new top-level planning docs — extend `MASTER_PLAN.md`.
