@@ -33,7 +33,13 @@ const localStorageMock = (() => {
   };
 })();
 
-global.localStorage = localStorageMock as Storage;
+// jsdom 31 exposes localStorage as a getter-only accessor on window, so plain
+// assignment throws. Redefine the property instead.
+Object.defineProperty(globalThis, 'localStorage', {
+  value: localStorageMock as Storage,
+  configurable: true,
+  writable: true,
+});
 
 // Mock environment variables for tests
 vi.stubEnv('VITE_DEV_MODE', 'true');
