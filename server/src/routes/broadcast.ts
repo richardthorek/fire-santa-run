@@ -8,7 +8,7 @@ import { hub } from '../realtime/hub.js';
 import { alertOps } from '../utils/opsAlert.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
 
-const APP_BASE_URL = process.env.APP_BASE_URL || 'https://firesantarun.com.au';
+const APP_BASE_URL = process.env.APP_BASE_URL || 'https://santa.stationkit.com.au';
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 
 // A handful of 500s is normal noise (a bad request body, a transient storage
