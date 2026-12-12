@@ -156,7 +156,13 @@ export interface DirectionsOptions {
    * with a U-turn.
    */
   bearings?: (number | null)[];
+  /** Give up after this long (ms). Defaults to DIRECTIONS_TIMEOUT_MS. */
+  timeoutMs?: number;
 }
+
+/** A Directions request that has not answered in this long is abandoned, so a
+ *  hung request can't block the next try. */
+export const DIRECTIONS_TIMEOUT_MS = 10_000;
 
 /** How far (degrees either side) the road may differ from a given bearing. */
 const BEARING_RANGE_DEGREES = 45;
@@ -212,15 +218,30 @@ export async function getDirections(
     params.append('bearings', formatBearingsParam(options.bearings));
   }
 
-  const response = await fetch(`${DIRECTIONS_API}/${coords}?${params}`);
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to get directions');
+  // Abort a request that hangs (weak signal in the cab), so the caller sees a
+  // failure it can retry instead of waiting forever. Covers the body too.
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DIRECTIONS_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let data: DirectionsResponse;
+  try {
+    const response = await fetch(`${DIRECTIONS_API}/${coords}?${params}`, { signal: controller.signal });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.message || 'Failed to get directions');
+    }
+
+    data = await response.json();
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(`Directions request timed out after ${timeoutMs} ms`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
 
-  const data: DirectionsResponse = await response.json();
-  
   if (!data.routes || data.routes.length === 0) {
     throw new Error('No route found');
   }

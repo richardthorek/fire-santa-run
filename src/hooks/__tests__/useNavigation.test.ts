@@ -11,7 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useNavigation, ARRIVAL_RADIUS_M } from '../useNavigation';
+import { useNavigation, ARRIVAL_RADIUS_M, LEG_RETRY_MS } from '../useNavigation';
 import type { GeolocationCoordinates } from '../useGeolocation';
 import type { NavigationStep, Route } from '../../types';
 import type { DirectionsResult } from '../../utils/mapbox';
@@ -437,6 +437,26 @@ describe('useNavigation: off route, measured against the current leg', () => {
     }
     expect(mockGetDirections).toHaveBeenCalledTimes(1);
     expect(result.current.navigationState.isOffRoute).toBe(false);
+  });
+
+  it('retries a leg request that timed out, after the retry wait', async () => {
+    mockGetDirections.mockRejectedValueOnce(new Error('Directions request timed out after 10000 ms'));
+    const { result, rerender } = await startRun({}, NORTH, null);
+    expect(mockGetDirections).toHaveBeenCalledTimes(1);
+    expect(result.current.leg).toBeNull();
+    expect(result.current.navigationState.isLoadingLeg).toBe(false);
+
+    // Not straight away...
+    await tick(rerender, NORTH);
+    expect(mockGetDirections).toHaveBeenCalledTimes(1);
+
+    // ...but once the retry wait has passed.
+    await act(async () => {
+      vi.advanceTimersByTime(LEG_RETRY_MS);
+    });
+    await tick(rerender, NORTH);
+    expect(mockGetDirections).toHaveBeenCalledTimes(2);
+    expect(result.current.leg?.stopId).toBe('wp-0');
   });
 
   it('clears as soon as a fix comes back near the leg', async () => {
