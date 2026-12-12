@@ -7,41 +7,59 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { MAPBOX_CONFIG, DEFAULT_MAP_STYLE } from '../config/mapbox';
-import type { Route } from '../types';
+import type { GeoJSON as AppGeoJSON, Route } from '../types';
 import type { GeolocationCoordinates } from '../hooks/useGeolocation';
 import { escapeHtml } from '../utils/htmlEscape';
+import type { CameraPadding } from '../utils/navigatorLayout';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
 export interface NavigationMapProps {
+  /** The run: its stops, and its planned path (drawn faintly). */
   route: Route;
+  /** The current leg, driver to current stop (drawn bold). Null while it loads. */
+  legGeometry: AppGeoJSON.LineString | null;
   userPosition: GeolocationCoordinates | null;
   completedWaypointIds: string[];
+  skippedWaypointIds?: string[];
+  currentStopId?: string | null;
   /**
    * Coarsened, aggregated "families waiting here" cells from opt-in viewers.
    * Rendered as soft circles sized by how many viewers snapped to each ~110m
    * grid square — never individual viewer positions.
    */
   viewerCells?: { lng: number; lat: number; count: number }[];
-  /** Top offset of the Re-centre button, so it clears the overlays above the map. */
-  recenterTop?: string;
+  /**
+   * Camera padding: the measured header (top) and driving panel (bottom), so
+   * the truck is centred in the part of the map that is actually visible.
+   */
+  padding: CameraPadding;
 }
+
+/** Follow-camera settings, shared by the GPS follow and the Re-centre button. */
+const FOLLOW_ZOOM = 17;
+const FOLLOW_PITCH = 50;
 
 export function NavigationMap({
   route,
+  legGeometry,
   userPosition,
   completedWaypointIds,
+  skippedWaypointIds = [],
+  currentStopId = null,
   viewerCells = [],
-  recenterTop = '8rem',
+  padding,
 }: NavigationMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const waypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapLoaded, setMapLoaded] = useState(false);
-  // Whether the camera should keep following the user. Cleared as soon as the
-  // driver drags or zooms the map by hand; restored by the "Re-centre" button.
+  // Whether the camera is following the truck. Cleared whenever the camera is
+  // moved by anything other than the follow camera (drag, pinch, wheel,
+  // rotate, double-tap); restored by the Re-centre button, which shows
+  // whenever this is false.
   const [isFollowing, setIsFollowing] = useState(true);
 
   // Initialize the map ONCE. The `route` object identity changes on every ETA
@@ -71,7 +89,6 @@ export function NavigationMap({
       });
     }
 
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => setMapLoaded(true));
 
     // Stop auto-following as soon as the driver interacts with the map by
@@ -98,52 +115,40 @@ export function NavigationMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Draw / update route geometry (also handles reroute geometry changes)
+  // Draw / update the planned path (faint) and the current leg (bold). The
+  // instructions come from the leg, so the leg is what stands out.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoaded || !route.geometry) return;
+    if (!map || !mapLoaded) return;
 
-    const feature: GeoJSON.Feature = {
-      type: 'Feature',
-      properties: {},
-      geometry: route.geometry,
+    const setLine = (id: string, geometry: AppGeoJSON.LineString | null | undefined, paint: mapboxgl.LinePaint) => {
+      const data: GeoJSON.Feature | GeoJSON.FeatureCollection = geometry
+        ? { type: 'Feature', properties: {}, geometry }
+        : { type: 'FeatureCollection', features: [] };
+      const existing = map.getSource(id) as mapboxgl.GeoJSONSource | undefined;
+      if (existing) {
+        existing.setData(data);
+        return;
+      }
+      map.addSource(id, { type: 'geojson', data });
+      map.addLayer({
+        id,
+        type: 'line',
+        source: id,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint,
+      });
     };
 
-    const existing = map.getSource('route') as mapboxgl.GeoJSONSource | undefined;
-    if (existing) {
-      existing.setData(feature);
-      return;
-    }
-
-    map.addSource('route', { type: 'geojson', data: feature });
-
-    map.addLayer({
-      id: 'route',
-      type: 'line',
-      source: 'route',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#D32F2F', 'line-width': 6, 'line-opacity': 0.8 },
+    setLine('planned-route', route.geometry, {
+      'line-color': '#B71C1C',
+      'line-width': 4,
+      'line-opacity': 0.35,
+      'line-dasharray': [1.5, 1.5],
     });
-
-    // Faint wider outline for better visibility against the map
-    map.addLayer({
-      id: 'route-outline',
-      type: 'line',
-      source: 'route',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#B71C1C', 'line-width': 8, 'line-opacity': 0.4 },
-    });
-
-    // Fit to the whole route on first draw — before we start following Santa.
-    if (!userMarkerRef.current) {
-      const coordinates = route.geometry.coordinates as [number, number][];
-      const bounds = coordinates.reduce(
-        (b, coord) => b.extend(coord),
-        new mapboxgl.LngLatBounds(coordinates[0], coordinates[0]),
-      );
-      map.fitBounds(bounds, { padding: 50 });
-    }
-  }, [mapLoaded, route.geometry]);
+    setLine('leg-outline', legGeometry, { 'line-color': '#7F0000', 'line-width': 10, 'line-opacity': 0.5 });
+    setLine('leg', legGeometry, { 'line-color': '#D32F2F', 'line-width': 6, 'line-opacity': 0.95 });
+  }, [mapLoaded, route.geometry, legGeometry]);
 
   // Add/update waypoint markers
   useEffect(() => {
@@ -156,14 +161,16 @@ export function NavigationMap({
 
     // Add waypoint markers
     route.waypoints.forEach((waypoint, index) => {
-      const isCompleted = completedWaypointIds.includes(waypoint.id);
+      const isSkipped = skippedWaypointIds.includes(waypoint.id);
+      const isCompleted = completedWaypointIds.includes(waypoint.id) && !isSkipped;
+      const isCurrent = waypoint.id === currentStopId;
 
       const el = document.createElement('div');
       el.style.width = '32px';
       el.style.height = '32px';
       el.style.borderRadius = '50%';
-      el.style.backgroundColor = isCompleted ? '#43A047' : '#FFA726';
-      el.style.border = '3px solid white';
+      el.style.backgroundColor = isCompleted ? '#43A047' : isSkipped ? '#757575' : isCurrent ? '#D32F2F' : '#FFA726';
+      el.style.border = isCurrent ? '4px solid white' : '3px solid white';
       el.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
       el.style.display = 'flex';
       el.style.alignItems = 'center';
@@ -171,7 +178,7 @@ export function NavigationMap({
       el.style.fontSize = '14px';
       el.style.fontWeight = 'bold';
       el.style.color = 'white';
-      el.textContent = isCompleted ? '✓' : `${index + 1}`;
+      el.textContent = isCompleted ? '✓' : isSkipped ? '–' : `${index + 1}`;
 
       const marker = new mapboxgl.Marker({ element: el })
         .setLngLat(waypoint.coordinates)
@@ -186,7 +193,7 @@ export function NavigationMap({
 
       waypointMarkersRef.current.push(marker);
     });
-  }, [mapLoaded, route.waypoints, completedWaypointIds]);
+  }, [mapLoaded, route.waypoints, completedWaypointIds, skippedWaypointIds, currentStopId]);
 
   // "Families waiting here" heat cells — soft circles under everything else.
   useEffect(() => {
@@ -250,21 +257,19 @@ export function NavigationMap({
 
     if (!isFollowing) return; // Driver is panning/zooming by hand — don't fight them.
 
-    // A single easeTo with center + bearing + zoom together. Two separate
-    // easeTo calls (one for center, one for bearing) cancel each other out —
-    // the second call's animation replaces the first mid-flight, so the
-    // camera never actually reached the intended zoom and stayed put at the
-    // initial zoom 14. offset shifts the focal point so the user's marker
-    // sits in the lower third of the screen, like a turn-by-turn nav app.
+    // One easeTo with centre, bearing, zoom and padding together (separate
+    // calls cancel each other mid-flight). The padding is the measured header
+    // and driving panel, so the truck is centred in the visible map area
+    // rather than pushed down by a fixed offset behind the panel.
     map.easeTo({
       center: userPosition.coordinates,
       bearing: userPosition.heading !== null && userPosition.heading >= 0 ? userPosition.heading : map.getBearing(),
-      zoom: 17,
-      pitch: 50,
-      offset: [0, 120],
+      zoom: FOLLOW_ZOOM,
+      pitch: FOLLOW_PITCH,
+      padding,
       duration: 1000,
     });
-  }, [mapLoaded, userPosition, isFollowing]);
+  }, [mapLoaded, userPosition, isFollowing, padding]);
 
   const handleRecenter = useCallback(() => {
     setIsFollowing(true);
@@ -273,13 +278,13 @@ export function NavigationMap({
       map.easeTo({
         center: userPosition.coordinates,
         bearing: userPosition.heading !== null && userPosition.heading >= 0 ? userPosition.heading : map.getBearing(),
-        zoom: 17,
-        pitch: 50,
-        offset: [0, 120],
+        zoom: FOLLOW_ZOOM,
+        pitch: FOLLOW_PITCH,
+        padding,
         duration: 600,
       });
     }
-  }, [userPosition]);
+  }, [userPosition, padding]);
 
   return (
     <div style={{ position: 'relative', flex: 1, width: '100%', height: '100%' }}>
@@ -290,7 +295,8 @@ export function NavigationMap({
           aria-label="Re-centre map on your location"
           style={{
             position: 'absolute',
-            top: recenterTop,
+            // Just above the driving panel, inside the visible map area.
+            bottom: `${padding.bottom + 8}px`,
             right: '1rem',
             minWidth: '48px',
             minHeight: '48px',

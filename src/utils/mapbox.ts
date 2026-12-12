@@ -148,17 +148,50 @@ export async function reverseGeocodeDetailed(
   };
 }
 
-/**
- * Get optimized route with turn-by-turn navigation from Mapbox Directions API
- */
-export async function getDirections(
-  coordinates: [number, number][]
-): Promise<{
+export interface DirectionsOptions {
+  /**
+   * One compass heading (degrees, 0 = north) per coordinate, or null where
+   * there is none. Sent as Mapbox `bearings`, so the route leaves the first
+   * point in the direction the truck is already facing instead of starting
+   * with a U-turn.
+   */
+  bearings?: (number | null)[];
+  /** Give up after this long (ms). Defaults to DIRECTIONS_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+/** A Directions request that has not answered in this long is abandoned, so a
+ *  hung request can't block the next try. */
+export const DIRECTIONS_TIMEOUT_MS = 10_000;
+
+/** How far (degrees either side) the road may differ from a given bearing. */
+const BEARING_RANGE_DEGREES = 45;
+
+/** Mapbox `bearings` value: `angle,range` per coordinate, empty where unknown. */
+export function formatBearingsParam(bearings: (number | null)[]): string {
+  return bearings
+    .map(b =>
+      b === null || !Number.isFinite(b)
+        ? ''
+        : `${Math.round(((b % 360) + 360) % 360)},${BEARING_RANGE_DEGREES}`,
+    )
+    .join(';');
+}
+
+export interface DirectionsResult {
   geometry: GeoJSON.LineString;
   distance: number;
   duration: number;
   steps: NavigationStep[];
-}> {
+}
+
+/**
+ * Get optimized route with turn-by-turn navigation from Mapbox Directions API
+ */
+export async function getDirections(
+  coordinates: [number, number][],
+  options: DirectionsOptions = {},
+): Promise<DirectionsResult> {
   if (!MAPBOX_TOKEN) {
     throw new Error('Mapbox token not configured');
   }
@@ -178,15 +211,37 @@ export async function getDirections(
     language: 'en',
   });
 
-  const response = await fetch(`${DIRECTIONS_API}/${coords}?${params}`);
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to get directions');
+  if (options.bearings && options.bearings.some(b => b !== null)) {
+    if (options.bearings.length !== coordinates.length) {
+      throw new Error('bearings must have one entry per coordinate');
+    }
+    params.append('bearings', formatBearingsParam(options.bearings));
   }
 
-  const data: DirectionsResponse = await response.json();
-  
+  // Abort a request that hangs (weak signal in the cab), so the caller sees a
+  // failure it can retry instead of waiting forever. Covers the body too.
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DIRECTIONS_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let data: DirectionsResponse;
+  try {
+    const response = await fetch(`${DIRECTIONS_API}/${coords}?${params}`, { signal: controller.signal });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.message || 'Failed to get directions');
+    }
+
+    data = await response.json();
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(`Directions request timed out after ${timeoutMs} ms`, { cause: error });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+
   if (!data.routes || data.routes.length === 0) {
     throw new Error('No route found');
   }

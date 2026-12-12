@@ -7,19 +7,19 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useNavigation, useRoutes, useLocationBroadcast, useMediaSession, useSessionExpiry, useSessionKeepAlive } from '../hooks';
 import { useUndoableAction } from '../hooks/useUndoableAction';
-import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useWakeLock } from '../utils/wakeLock';
 import { voiceService } from '../utils/voice';
 import { NavigationHeader } from '../components/NavigationHeader';
 import { NavigationMap } from '../components/NavigationMap';
 import { NavigationPanel } from '../components/NavigationPanel';
-import { HoldToConfirmButton } from '../components/HoldToConfirmButton';
-import { OffRouteBanner } from '../components/OffRouteBanner';
+import { NavigationMenu } from '../components/NavigationMenu';
+import { NavigationStopList } from '../components/NavigationStopList';
 import { BroadcastHealthBanner } from '../components/BroadcastHealthBanner';
+import { useDialog } from '../components/ui/dialogContext';
 import { clearStoredToken } from '../auth/suiteAuth';
-import { isNearWaypoint } from '../utils/navigation';
+import { stopDisplayName, type NavigationLegStatus } from '../utils/navigation';
+import { getNavigatorLayout, navCameraPadding } from '../utils/navigatorLayout';
 import { COLORS, TOUCH_TARGET, Z_INDEX } from '../utils/constants';
-import { Moon, OctagonAlert, Pause, Play, Sun, Volume2, VolumeX } from 'lucide-react';
 import type { Route } from '../types';
 import type { RerouteUpdate } from '../hooks/useNavigation';
 
@@ -42,6 +42,37 @@ export interface NavigationViewProps {
 
 /** After this long with no GPS fix at all, show a hint that something may be wrong. */
 const LOADING_HINT_DELAY_MS = 15_000;
+
+/** Visible screen height, kept up to date on resize and rotation. */
+function useViewportHeight(): number {
+  const read = () => (typeof window === 'undefined' ? 812 : window.visualViewport?.height ?? window.innerHeight);
+  const [height, setHeight] = useState(read);
+  useEffect(() => {
+    const onResize = () => setHeight(read());
+    window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    };
+  }, []);
+  return height;
+}
+
+/** Height of an element, measured live. Callback-ref friendly. */
+function useElementHeight(el: HTMLElement | null, withOffsetTop = false): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    // Measured inside the observer callback, which fires once on observe.
+    const observer = new ResizeObserver(() => {
+      setHeight(el.offsetHeight + (withOffsetTop ? el.offsetTop : 0));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el, withOffsetTop]);
+  return height;
+}
 
 export function NavigationView({ route, onComplete, onExit }: NavigationViewProps) {
   // Filled in once the broadcast hook exists; the navigation hook calls it after a reroute.
@@ -85,11 +116,11 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     locationError,
     permission,
     updatedRoute,
+    leg,
     startNavigation,
     stopNavigation,
     completeWaypoint,
-    reroute,
-    dismissOffRouteBanner,
+    skipWaypoint,
   } = useNavigation({
     route,
     onRerouted: (update) => handleReroutedRef.current(update),
@@ -248,6 +279,8 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     handleStopNavigation();
   }, [broadcastRunStatus, handleStopNavigation]);
 
+  // Done: the driver marks the current stop done. Only within the one
+  // arrival radius (ARRIVAL_RADIUS_M), the same one the automatic arrival uses.
   const handleCompleteWaypoint = useCallback(() => {
     if (navigationState.nextWaypoint) {
       completeWaypoint(navigationState.nextWaypoint.id);
@@ -255,12 +288,12 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   }, [navigationState.nextWaypoint, completeWaypoint]);
 
   // Skip with undo: the skip is held for a few seconds with an "Undo" notice
-  // and only then completes the stop (saved + broadcast). Committing by id
-  // means a stop marked Arrived meanwhile isn't double-skipped: completing an
-  // already-completed stop is a no-op in the hook.
+  // and only then marks the stop skipped (saved + broadcast) and starts the
+  // next leg from where the truck is. Committing by id means a stop marked
+  // Done meanwhile isn't skipped as well: finishing a stop twice is a no-op.
   const commitSkip = useCallback((waypointId: string) => {
-    completeWaypoint(waypointId);
-  }, [completeWaypoint]);
+    skipWaypoint(waypointId);
+  }, [skipWaypoint]);
   const skipUndo = useUndoableAction<string>(commitSkip);
   const scheduleSkip = skipUndo.schedule;
   const handleSkipToNext = useCallback(() => {
@@ -272,42 +305,65 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     skipUndo.pending !== null && !navigationState.completedWaypointIds.includes(skipUndo.pending)
       ? updatedRoute.waypoints.find(wp => wp.id === skipUndo.pending) ?? null
       : null;
-  const pendingSkipName = pendingSkipWaypoint
-    ? pendingSkipWaypoint.name || pendingSkipWaypoint.address || `stop ${pendingSkipWaypoint.order}`
-    : null;
+  const pendingSkipName = pendingSkipWaypoint ? stopDisplayName(pendingSkipWaypoint) : null;
 
-  // Layout: on phones the control rail is a row under the turn banner; on
-  // wider screens it is a column to the right of the banner stack. Either
-  // way header, banners, paused pill and rail share one flow layout, so none
-  // of them can overlap.
-  const isNarrow = useMediaQuery('(max-width: 640px)');
-  // Callback ref: the overlay only mounts once the first GPS fix arrives.
-  const [topOverlayEl, setTopOverlayEl] = useState<HTMLDivElement | null>(null);
-  const [topOverlayBottom, setTopOverlayBottom] = useState<number | null>(null);
-  useEffect(() => {
-    if (!topOverlayEl || typeof ResizeObserver === 'undefined') return;
-    // Measured inside the observer callback (it fires once on observe), so
-    // the Re-centre button always sits just below the header/banners/rail.
-    const observer = new ResizeObserver(() => {
-      setTopOverlayBottom(topOverlayEl.offsetTop + topOverlayEl.offsetHeight);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showAllStops, setShowAllStops] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const closeStops = useCallback(() => setShowAllStops(false), []);
+  const dialog = useDialog();
+  const handleExitRequest = useCallback(async () => {
+    setMenuOpen(false);
+    // One-tap exit is too easy to hit by accident on the move.
+    const ok = await dialog.confirm({
+      title: 'Stop navigation?',
+      message: 'You will leave the navigator.',
+      confirmLabel: 'Stop',
+      danger: true,
     });
-    observer.observe(topOverlayEl);
-    return () => observer.disconnect();
-  }, [topOverlayEl]);
+    if (ok) handleStopNavigation();
+  }, [dialog, handleStopNavigation]);
 
-  // Determine if waypoint can be completed (within 100m)
-  const canCompleteWaypoint =
-    position &&
-    navigationState.nextWaypoint &&
-    isNearWaypoint(position.coordinates, navigationState.nextWaypoint, 100);
+  // Layout: the map fills the screen; the compact header sits over its top
+  // and the driving panel over its bottom. Header and panel together cover
+  // at most half the screen so the map always keeps at least half; the panel
+  // pins Done / Skip and lets its directions scroll. The camera is padded by
+  // both, measured.
+  const viewportHeight = useViewportHeight();
+  const [topOverlayEl, setTopOverlayEl] = useState<HTMLDivElement | null>(null);
+  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
+  const headerBottom = useElementHeight(topOverlayEl, true);
+  const panelHeight = useElementHeight(panelEl);
+  const layout = getNavigatorLayout(viewportHeight, headerBottom);
+  const cameraPadding = useMemo(
+    () => navCameraPadding(headerBottom, panelHeight, viewportHeight),
+    [headerBottom, panelHeight, viewportHeight],
+  );
 
-  // Get current step for header
-  const currentStep = updatedRoute.navigationSteps?.[navigationState.currentStepIndex];
+  // Done is allowed whenever the truck is within ARRIVAL_RADIUS_M of the
+  // current stop (the hook's canCompleteStop, which the hint matches), not only
+  // when the automatic arrival fires. Further out the stop can be skipped.
+  const canCompleteWaypoint = navigationState.canCompleteCurrentStop;
+
+  const legStatus: NavigationLegStatus = !navigationState.nextWaypoint
+    ? 'finished'
+    : navigationState.isRerouting
+      ? 'rerouting'
+      : navigationState.isOffRoute
+        ? 'off-route'
+        : !navigationState.hasLeg && navigationState.isLoadingLeg
+          ? 'loading'
+          : !navigationState.hasLeg && navigationState.legFailed
+            ? 'straight-line'
+            : 'on-route';
+  const currentStopName = navigationState.nextWaypoint
+    ? stopDisplayName(navigationState.nextWaypoint, navigationState.nextWaypointNumber ?? undefined)
+    : null;
 
   // Lock-screen media controls and audio ducking
   useMediaSession({
     route,
-    currentInstruction: currentStep?.instruction || navigationState.currentInstruction,
+    currentInstruction: navigationState.currentInstruction,
     voiceEnabled,
     onToggleVoice: handleToggleVoice,
     onNextWaypoint: handleSkipToNext,
@@ -396,7 +452,7 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   }
 
   // Loading state — waiting for the first GPS fix.
-  if (!position || !updatedRoute.geometry) {
+  if (!position) {
     return (
       <div style={screenStyles.container}>
         <div style={screenStyles.icon}>🎅</div>
@@ -419,98 +475,6 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   // small strip under the header, not a blocking screen.
   const showWeakGpsStrip = locationError !== null && !showBlockingLocationError;
 
-  // Banner stack — paused pill, weak GPS, off-route, broadcast health; one
-  // column under the turn banner.
-  const bannerStack = (
-    <div style={bannerStackStyles.stack}>
-      {/* Paused indicator for the operator, so it's obvious viewers see a hold. */}
-      {isPaused && (
-        <div role="status" aria-live="polite" style={bannerStackStyles.pausedPill}>
-          Paused — viewers see “back shortly”
-        </div>
-      )}
-      {showWeakGpsStrip && (
-        <div role="status" aria-live="polite" style={bannerStackStyles.weakGpsStrip}>
-          <span aria-hidden="true">📡</span>
-          Weak GPS signal — using last known position
-        </div>
-      )}
-      <OffRouteBanner
-        isVisible={navigationState.showOffRouteBanner}
-        isRerouting={navigationState.isRerouting}
-        onReroute={reroute}
-        onDismiss={dismissOffRouteBanner}
-      />
-      <BroadcastHealthBanner
-        broadcastHealth={broadcastHealth}
-        lastSuccessfulBroadcastAt={lastSuccessfulBroadcastAt}
-      />
-    </div>
-  );
-
-  // Control rail — voice / keep-screen-on / pause / emergency-stop, each
-  // with a caption. A row on phones, a column on wider screens.
-  const controlRail = (
-    <div style={isNarrow ? controlRailStyles.row : controlRailStyles.column}>
-      <div style={controlRailStyles.item}>
-        <button
-          onClick={handleToggleVoice}
-          style={controlRailStyles.button}
-          aria-label={voiceEnabled ? 'Disable voice' : 'Enable voice'}
-        >
-          {voiceEnabled ? <Volume2 size={24} aria-hidden="true" /> : <VolumeX size={24} aria-hidden="true" />}
-        </button>
-        <span style={controlRailStyles.caption} aria-hidden="true">{voiceEnabled ? 'Voice on' : 'Voice off'}</span>
-      </div>
-
-      {wakeLockSupported ? (
-        <div style={controlRailStyles.item}>
-          <button
-            onClick={() => setKeepScreenOn(!keepScreenOn)}
-            style={{
-              ...controlRailStyles.button,
-              ...(keepScreenOn ? controlRailStyles.activeGold : null),
-            }}
-            aria-label={keepScreenOn ? 'Disable keep screen on' : 'Enable keep screen on'}
-            aria-pressed={keepScreenOn}
-          >
-            {keepScreenOn ? <Sun size={24} aria-hidden="true" /> : <Moon size={24} aria-hidden="true" />}
-          </button>
-          <span style={controlRailStyles.caption} aria-hidden="true">Screen on</span>
-        </div>
-      ) : (
-        <div style={controlRailStyles.warningPill}>⚠️ Keep screen on manually</div>
-      )}
-
-      <div style={controlRailStyles.item}>
-        <button
-          onClick={handleTogglePause}
-          style={{
-            ...controlRailStyles.button,
-            ...(isPaused ? controlRailStyles.activeGreen : null),
-          }}
-          aria-label={isPaused ? 'Resume run for viewers' : 'Pause run for viewers'}
-          aria-pressed={isPaused}
-        >
-          {isPaused ? <Play size={24} aria-hidden="true" /> : <Pause size={24} aria-hidden="true" />}
-        </button>
-        <span style={controlRailStyles.caption} aria-hidden="true">{isPaused ? 'Resume' : 'Pause'}</span>
-      </div>
-
-      {/* Emergency stop sits apart from pause so a thumb can't hit it by mistake. */}
-      <div style={{ ...controlRailStyles.item, ...(isNarrow ? controlRailStyles.emergencyRowGap : controlRailStyles.emergencyColumnGap) }}>
-        <HoldToConfirmButton
-          label="Emergency stop: hold for 1.5 seconds to end the run and tell viewers Santa has been called away"
-          onConfirm={handleEmergencyStop}
-          style={{ ...controlRailStyles.button, ...controlRailStyles.emergency }}
-        >
-          <OctagonAlert size={24} aria-hidden="true" />
-        </HoldToConfirmButton>
-        <span style={controlRailStyles.caption} aria-hidden="true">Hold: end</span>
-      </div>
-    </div>
-  );
-
   return (
     <div
       className="full-viewport"
@@ -520,22 +484,23 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
         overflow: 'hidden',
       }}
     >
-      {/* Full-screen Map */}
+      {/* Full-screen map; header and panel sit over it and pad the camera. */}
       <NavigationMap
         route={updatedRoute}
+        legGeometry={leg?.geometry ?? null}
         userPosition={position}
         completedWaypointIds={navigationState.completedWaypointIds}
+        skippedWaypointIds={navigationState.skippedWaypointIds}
+        currentStopId={navigationState.nextWaypoint?.id ?? null}
         viewerCells={viewerCells}
-        recenterTop={topOverlayBottom !== null ? `${topOverlayBottom + 8}px` : undefined}
+        padding={cameraPadding}
       />
 
-      {/* Top overlay: offline strip, turn banner, then the banner stack and
-          control rail laid out in one flow so nothing overlaps. Clicks pass
-          through the empty parts to the map. */}
+      {/* Top overlay: offline strip, compact header, then status banners in
+          one flow so nothing overlaps. Clicks pass through the gaps. */}
       <div ref={setTopOverlayEl} style={overlayStyles.top}>
-        {/* Offline — shown whenever the device loses internet connectivity.
-            Map tiles served from cache and location broadcasts are queued
-            by the service worker for replay when the connection returns. */}
+        {/* Offline — map tiles come from cache and location broadcasts are
+            queued by the service worker until the connection returns. */}
         {!isOnline && (
           <div role="status" aria-live="polite" style={overlayStyles.offline}>
             <span aria-hidden="true">📶</span>
@@ -544,42 +509,90 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
         )}
 
         <NavigationHeader
-          instruction={currentStep?.instruction || navigationState.currentInstruction}
-          distance={navigationState.distanceToNextManeuver}
-          maneuverType={currentStep?.maneuver.type || 'continue'}
-          maneuverModifier={currentStep?.maneuver.modifier}
-          isOffRoute={navigationState.isOffRoute}
-          isRerouting={navigationState.isRerouting}
+          stopNumber={navigationState.nextWaypointNumber}
+          totalStops={updatedRoute.waypoints.length}
+          stopName={currentStopName}
+          status={legStatus}
+          isPaused={isPaused}
+          menuOpen={menuOpen}
+          onToggleMenu={() => setMenuOpen(open => !open)}
         />
 
-        {isNarrow ? (
-          <>
-            {controlRail}
-            {bannerStack}
-          </>
-        ) : (
-          <div style={overlayStyles.wideRow}>
-            <div style={{ flex: 1, minWidth: 0 }}>{bannerStack}</div>
-            {controlRail}
+        {isPaused && (
+          <div role="status" aria-live="polite" style={bannerStackStyles.pausedPill}>
+            Paused — viewers see “back shortly”
           </div>
         )}
+        {showWeakGpsStrip && (
+          <div role="status" aria-live="polite" style={bannerStackStyles.weakGpsStrip}>
+            <span aria-hidden="true">📡</span>
+            Weak GPS signal — using last known position
+          </div>
+        )}
+        <div style={{ pointerEvents: 'auto' }}>
+          <BroadcastHealthBanner
+            broadcastHealth={broadcastHealth}
+            lastSuccessfulBroadcastAt={lastSuccessfulBroadcastAt}
+          />
+        </div>
       </div>
 
-      {/* Bottom panel */}
-      <div style={overlayStyles.bottom}>
+      {/* Menu: voice, keep screen on, pause, all stops, exit and end run. */}
+      {menuOpen && (
+        <div
+          style={{
+            ...overlayStyles.menu,
+            top: headerBottom !== null ? `${headerBottom + 8}px` : '5rem',
+          }}
+        >
+          <NavigationMenu
+            voiceEnabled={voiceEnabled}
+            onToggleVoice={handleToggleVoice}
+            wakeLockSupported={wakeLockSupported}
+            keepScreenOn={keepScreenOn}
+            onToggleKeepScreenOn={() => setKeepScreenOn(on => !on)}
+            isPaused={isPaused}
+            onTogglePause={handleTogglePause}
+            onShowAllStops={() => {
+              setMenuOpen(false);
+              setShowAllStops(true);
+            }}
+            onExit={handleExitRequest}
+            onEndRun={handleEmergencyStop}
+            onClose={closeMenu}
+          />
+        </div>
+      )}
+
+      {/* Driving panel: with the header, at most half the screen, so the map keeps the rest. */}
+      <div
+        ref={setPanelEl}
+        data-testid="navigator-panel"
+        style={{ ...overlayStyles.bottom, maxHeight: `${layout.panelMaxHeight}px` }}
+      >
         <NavigationPanel
+          instruction={navigationState.currentInstruction}
+          instructionKind={navigationState.instructionKind}
+          maneuverType={navigationState.maneuverType}
+          maneuverModifier={navigationState.maneuverModifier}
+          distanceToManeuver={navigationState.distanceToNextManeuver}
+          thenInstruction={navigationState.thenInstruction}
+          thenManeuverType={navigationState.thenManeuverType}
+          thenManeuverModifier={navigationState.thenManeuverModifier}
+          isLoadingLeg={navigationState.isLoadingLeg && !navigationState.hasLeg}
           nextWaypoint={navigationState.nextWaypoint}
+          nextWaypointNumber={navigationState.nextWaypointNumber}
+          totalWaypoints={updatedRoute.waypoints.length}
           distanceToWaypoint={navigationState.distanceToNextWaypoint}
+          minutesToWaypoint={navigationState.minutesToNextWaypoint}
           eta={navigationState.etaToNextWaypoint}
           scheduleVarianceMinutes={navigationState.scheduleVarianceMinutes}
-          routeProgress={navigationState.routeProgress}
-          canCompleteWaypoint={canCompleteWaypoint || false}
+          canCompleteWaypoint={canCompleteWaypoint}
           onCompleteWaypoint={handleCompleteWaypoint}
-          onSkipToNext={handleSkipToNext}
+          onSkip={handleSkipToNext}
+          onShowAllStops={() => setShowAllStops(true)}
           onStopNavigation={handleStopNavigation}
           completedWaypoints={navigationState.completedWaypointIds.length}
-          totalWaypoints={updatedRoute.waypoints.length}
-          waypoints={updatedRoute.waypoints}
           viewerCount={viewerCount}
           waitingCount={viewerPins?.total ?? null}
           rerouteCount={navigationState.rerouteCount}
@@ -587,6 +600,15 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
           onUndoSkip={skipUndo.undo}
         />
       </div>
+
+      {showAllStops && (
+        <NavigationStopList
+          waypoints={updatedRoute.waypoints}
+          currentStopId={navigationState.nextWaypoint?.id ?? null}
+          skippedWaypointIds={navigationState.skippedWaypointIds}
+          onClose={closeStops}
+        />
+      )}
     </div>
   );
 }
@@ -677,7 +699,7 @@ const screenStyles: Record<string, React.CSSProperties> = {
   },
 };
 
-// Night palette for the on-map controls (local, so the app-wide colour
+// Night palette for the on-map overlays (local, so the app-wide colour
 // tokens in index.css stay as they are). Matches NavigationPanel.
 const NIGHT_CONTROL = {
   surface: 'rgba(17, 21, 27, 0.92)',
@@ -685,15 +707,12 @@ const NIGHT_CONTROL = {
   text: '#F5F7FA',
 } as const;
 
-const EDGE = '1rem';
+const EDGE = '0.75rem';
 
-// Top and bottom overlays. The top one is a single flex column (offline strip,
-// turn banner, banners + control rail) so its parts stack instead of each
-// being pinned to the same hard-coded top offset.
 const overlayStyles: Record<string, React.CSSProperties> = {
   top: {
     position: 'absolute',
-    top: EDGE,
+    top: `calc(${EDGE} + env(safe-area-inset-top, 0px))`,
     left: EDGE,
     right: EDGE,
     zIndex: Z_INDEX.errorMessage,
@@ -703,10 +722,14 @@ const overlayStyles: Record<string, React.CSSProperties> = {
     // Let map gestures through the gaps; children opt back in.
     pointerEvents: 'none',
   },
-  wideRow: {
+  menu: {
+    position: 'absolute',
+    right: EDGE,
+    left: EDGE,
+    zIndex: Z_INDEX.modal,
     display: 'flex',
-    alignItems: 'flex-start',
-    gap: '0.75rem',
+    flexDirection: 'column',
+    pointerEvents: 'none',
   },
   offline: {
     pointerEvents: 'auto',
@@ -725,22 +748,20 @@ const overlayStyles: Record<string, React.CSSProperties> = {
   },
   bottom: {
     position: 'absolute',
-    bottom: EDGE,
-    left: EDGE,
-    right: EDGE,
+    bottom: 0,
+    left: 0,
+    right: 0,
     zIndex: Z_INDEX.floatingPanel,
+    // The panel fills this box and scrolls inside, keeping Done / Skip pinned.
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
   },
 };
 
 const bannerStackStyles: Record<string, React.CSSProperties> = {
-  stack: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: '0.5rem',
-    pointerEvents: 'auto',
-  },
   weakGpsStrip: {
+    pointerEvents: 'auto',
     backgroundColor: 'var(--surface-warning)',
     color: COLORS.summerGoldText, // --text-warning-strong on --surface-warning is only 4.3:1
     padding: '0.5rem 0.875rem',
@@ -753,6 +774,7 @@ const bannerStackStyles: Record<string, React.CSSProperties> = {
     boxShadow: 'var(--ui-shadow-soft)',
   },
   pausedPill: {
+    pointerEvents: 'auto',
     alignSelf: 'flex-start',
     backgroundColor: 'rgba(255, 167, 38, 0.97)',
     color: '#3E2723',
@@ -760,90 +782,6 @@ const bannerStackStyles: Record<string, React.CSSProperties> = {
     borderRadius: '999px',
     fontSize: '0.8125rem',
     fontWeight: 700,
-    boxShadow: 'var(--ui-shadow)',
-  },
-};
-
-const controlRailStyles: Record<string, React.CSSProperties> = {
-  // Phones: a row under the turn banner (a column down the right edge ran
-  // into the bottom panel on short screens).
-  row: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: '0.75rem',
-    pointerEvents: 'auto',
-  },
-  // Wider screens: a column beside the banner stack.
-  column: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '0.625rem',
-    flexShrink: 0,
-    pointerEvents: 'auto',
-  },
-  // Each control has a visible caption underneath, so nobody has to guess
-  // what an unlabelled circle does on the move.
-  item: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '0.25rem',
-    minWidth: TOUCH_TARGET.recommended,
-  },
-  caption: {
-    fontSize: '0.75rem',
-    fontWeight: 700,
-    color: 'white',
-    textShadow: '0 1px 3px rgba(0,0,0,0.9)',
-    whiteSpace: 'nowrap',
-  },
-  // Emergency stop sits apart from pause so a thumb can't hit it by mistake:
-  // pushed to the far end of the row, or spaced down the column.
-  emergencyRowGap: { marginLeft: 'auto' },
-  emergencyColumnGap: { marginTop: '1rem' },
-  emergency: {
-    backgroundColor: 'var(--santa-red)',
-    color: 'white',
-    border: '2px solid rgba(255,255,255,0.85)',
-  },
-  activeGold: {
-    backgroundColor: '#FBC02D',
-    color: '#1A1205',
-    borderColor: '#FBC02D',
-  },
-  activeGreen: {
-    backgroundColor: '#2E7D32',
-    color: 'white',
-    borderColor: '#81C784',
-  },
-  button: {
-    width: TOUCH_TARGET.recommended,
-    height: TOUCH_TARGET.recommended,
-    padding: 0,
-    borderRadius: '50%',
-    border: `1px solid ${NIGHT_CONTROL.border}`,
-    backgroundColor: NIGHT_CONTROL.surface,
-    // Explicit: icons are stroke=currentColor.
-    color: NIGHT_CONTROL.text,
-    backdropFilter: 'blur(10px)',
-    boxShadow: 'var(--ui-shadow)',
-    cursor: 'pointer',
-    fontSize: '22px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  warningPill: {
-    maxWidth: '96px',
-    backgroundColor: NIGHT_CONTROL.surface,
-    border: `1px solid ${NIGHT_CONTROL.border}`,
-    color: NIGHT_CONTROL.text,
-    padding: '0.4rem 0.5rem',
-    borderRadius: 'var(--border-radius-sm)',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    textAlign: 'center',
     boxShadow: 'var(--ui-shadow)',
   },
 };
