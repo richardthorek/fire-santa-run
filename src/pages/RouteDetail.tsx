@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { useRoutes } from '../hooks';
@@ -19,7 +19,9 @@ import type { Route, RouteStatus } from '../types';
 import type { Brigade } from '../storage/types';
 import { storageAdapter } from '../storage';
 import { formatDistance, formatDuration } from '../utils/mapbox';
-import { duplicateRoute, canEditRoute, canDeleteRoute, routeEditNeedsPublicWarning } from '../utils/routeHelpers';
+import { duplicateRoute, canEditRoute, canDeleteRoute, routeEditNeedsPublicWarning, DEFAULT_NAVIGATION_SETTINGS } from '../utils/routeHelpers';
+import { computeRouteLegs, computeArrivalTimes, computeTurnArrows } from '../utils/routeLegs';
+import { DEFAULT_ROUTE_TIME_ZONE, zonedDateTimeToEpoch } from '../utils/countdown';
 import { primeGeolocationPermission } from '../utils/primeGeolocation';
 import { predictRouteDuration, CONFIDENCE_LABELS } from '../utils/etaPrediction';
 import { format } from 'date-fns';
@@ -51,6 +53,44 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
     useTileCache(route);
 
   const canNavigate = !!(route?.geometry && route?.navigationSteps && route.navigationSteps.length > 0);
+
+  // Organiser overview: stops in order, per-leg stats, arrival times and
+  // turn arrows, all derived from the saved route.
+  const [showStopsPanel, setShowStopsPanel] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 900,
+  );
+  const sortedWaypoints = useMemo(
+    () => (route ? [...route.waypoints].sort((a, b) => a.order - b.order) : []),
+    [route],
+  );
+  const navSettings = route?.navigationSettings ?? DEFAULT_NAVIGATION_SETTINGS;
+  const legs = useMemo(
+    () => computeRouteLegs(sortedWaypoints, route?.navigationSteps, navSettings),
+    [sortedWaypoints, route?.navigationSteps, navSettings],
+  );
+  const turnArrows = useMemo(() => computeTurnArrows(route?.navigationSteps), [route?.navigationSteps]);
+  const legLabels = useMemo(
+    () => legs.map((leg) => ({
+      position: leg.midpoint,
+      text: `${leg.approximate ? '~' : ''}${formatDistance(leg.distance)} · ${formatDuration(leg.duration)}`,
+    })),
+    [legs],
+  );
+  const routeTimeZone = route?.timeZone ?? DEFAULT_ROUTE_TIME_ZONE;
+  const arrivalTimes = useMemo(() => {
+    const hasStart = !!route?.date && /^\d{4}-\d{2}-\d{2}$/.test(route.date) && /^\d{2}:\d{2}$/.test(route.startTime ?? '');
+    const startEpoch = hasStart ? zonedDateTimeToEpoch(route!.date, route!.startTime, routeTimeZone) : null;
+    return computeArrivalTimes(sortedWaypoints, legs, startEpoch, navSettings.stopDurationMinutes * 60);
+  }, [route, sortedWaypoints, legs, routeTimeZone, navSettings.stopDurationMinutes]);
+  const formatArrival = (epoch: number | null) => {
+    if (epoch == null) return '—';
+    try {
+      return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: routeTimeZone }).format(epoch);
+    } catch {
+      return format(new Date(epoch), 'h:mm a');
+    }
+  };
+  const isNarrow = () => typeof window !== 'undefined' && window.innerWidth < 900;
 
   useEffect(() => {
     const loadRoute = async () => {
@@ -321,6 +361,9 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
             showControls={true}
             interactive={true}
             height="100%"
+            routeStyle="overview"
+            turnArrows={turnArrows}
+            legLabels={legLabels}
           />
         </div>
 
@@ -383,9 +426,34 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               )}
             </div>
 
+            {/* Stops Toggle Button */}
+            <button
+              onClick={() => {
+                if (!showStopsPanel && isNarrow()) setShowInfoPanel(false);
+                setShowStopsPanel(!showStopsPanel);
+              }}
+              aria-pressed={showStopsPanel}
+              style={{
+                padding: '0.5rem 1rem',
+                background: showStopsPanel ? COLORS.neutral800 : 'transparent',
+                border: `2px solid ${showStopsPanel ? COLORS.neutral800 : COLORS.neutral300}`,
+                borderRadius: FLOATING_PANEL.borderRadius.button,
+                fontSize: '0.875rem',
+                fontWeight: 600,
+                color: showStopsPanel ? 'white' : COLORS.neutral900,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {showStopsPanel ? '✕ Stops' : 'Stops'}
+            </button>
+
             {/* Info Toggle Button */}
             <button
-              onClick={() => setShowInfoPanel(!showInfoPanel)}
+              onClick={() => {
+                if (!showInfoPanel && isNarrow()) setShowStopsPanel(false);
+                setShowInfoPanel(!showInfoPanel);
+              }}
               style={{
                 padding: '0.5rem 1rem',
                 background: showInfoPanel 
@@ -468,6 +536,98 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
           </div>
         </div>
 
+        {/* Floating Stops Panel — plain stop list with arrival times and the
+            distance/time of each leg to the next stop. */}
+        {showStopsPanel && (
+          <div
+            aria-label="Stops"
+            style={{
+              position: 'absolute',
+              top: '11rem',
+              left: FLOATING_PANEL.spacing.edge,
+              width: 'min(340px, calc(100vw - 2rem))',
+              maxHeight: 'calc(100vh - 24rem)',
+              background: `rgba(255, 255, 255, ${FLOATING_PANEL.backdrop.opacity})`,
+              backdropFilter: FLOATING_PANEL.backdrop.blur,
+              WebkitBackdropFilter: FLOATING_PANEL.backdrop.blur,
+              borderRadius: FLOATING_PANEL.borderRadius.standard,
+              boxShadow: FLOATING_PANEL.shadow.emphasis,
+              padding: FLOATING_PANEL.spacing.internal,
+              overflowY: 'auto',
+              zIndex: Z_INDEX.floatingPanel,
+            }}
+          >
+            <h3 style={{ margin: 0, marginBottom: '0.75rem', fontSize: '1rem', color: COLORS.neutral900 }}>
+              Stops ({sortedWaypoints.length})
+            </h3>
+            {sortedWaypoints.length === 0 ? (
+              <p style={{ color: COLORS.neutral700, fontSize: '0.875rem', margin: 0 }}>
+                No stops added yet.
+              </p>
+            ) : (
+              <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {sortedWaypoints.map((waypoint, index) => {
+                  const leg = legs[index];
+                  return (
+                    <li key={waypoint.id}>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', padding: '0.375rem 0' }}>
+                        <span style={{
+                          minWidth: '1.5rem',
+                          fontWeight: 700,
+                          fontSize: '0.8125rem',
+                          color: COLORS.neutral700,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}>
+                          {index + 1}.
+                        </span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.875rem', color: COLORS.neutral900 }}>
+                            {waypoint.name || `Stop ${index + 1}`}
+                          </div>
+                          {waypoint.address && (
+                            <div style={{ fontSize: '0.75rem', color: COLORS.neutral700 }}>{waypoint.address}</div>
+                          )}
+                          {waypoint.notes && (
+                            <div style={{ fontSize: '0.75rem', color: COLORS.neutral700, fontStyle: 'italic' }}>{waypoint.notes}</div>
+                          )}
+                        </div>
+                        <span style={{
+                          fontSize: '0.8125rem',
+                          fontWeight: 600,
+                          color: COLORS.neutral900,
+                          fontVariantNumeric: 'tabular-nums',
+                          whiteSpace: 'nowrap',
+                        }}>
+                          {formatArrival(arrivalTimes[index])}
+                        </span>
+                      </div>
+                      {leg && (
+                        <div
+                          style={{
+                            margin: '0 0 0 0.6rem',
+                            padding: '0.125rem 0 0.125rem 1.4rem',
+                            borderLeft: `2px solid ${COLORS.neutral300}`,
+                            fontSize: '0.75rem',
+                            color: COLORS.neutral700,
+                          }}
+                          title={leg.approximate ? 'Straight-line estimate: directions for this leg are not available' : undefined}
+                        >
+                          ↓ {leg.approximate ? '~' : ''}{formatDistance(leg.distance)} · {formatDuration(leg.duration)}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {legs.length > 0 && (
+              <p style={{ margin: '0.75rem 0 0', fontSize: '0.6875rem', color: COLORS.neutral700 }}>
+                Times include {navSettings.stopDurationMinutes} min at each stop.
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Floating Info Side Panel (Conditional) */}
         {showInfoPanel && (
           <div style={{
@@ -485,67 +645,8 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
             overflowY: 'auto',
             zIndex: Z_INDEX.floatingPanel,
           }}>
-            {/* Waypoints List */}
-            <h3 style={{ margin: 0, marginBottom: '1rem', fontSize: '1rem', color: COLORS.neutral900 }}>
-              📍 Waypoints ({route.waypoints.length})
-            </h3>
-            {route.waypoints.length === 0 ? (
-              <p style={{ color: COLORS.neutral700, fontSize: '0.875rem' }}>
-                No waypoints added yet.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {route.waypoints
-                  .sort((a, b) => a.order - b.order)
-                  .map((waypoint, index) => (
-                    <div
-                      key={waypoint.id}
-                      style={{
-                        padding: '0.75rem',
-                        backgroundColor: 'rgba(255, 255, 255, 0.9)',
-                        borderRadius: '8px',
-                        border: `1px solid ${COLORS.neutral200}`,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'start', gap: '0.75rem' }}>
-                        <div style={{
-                          width: '28px',
-                          height: '28px',
-                          backgroundColor: COLORS.christmasGreenText,
-                          color: 'white',
-                          borderRadius: '50%',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 600,
-                          fontSize: '0.875rem',
-                          flexShrink: 0,
-                        }}>
-                          {index + 1}
-                        </div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontWeight: 600, color: COLORS.neutral900, marginBottom: '0.25rem', fontSize: '0.875rem' }}>
-                            {waypoint.name || `Stop ${index + 1}`}
-                          </div>
-                          {waypoint.address && (
-                            <div style={{ fontSize: '0.75rem', color: COLORS.neutral700 }}>
-                              {waypoint.address}
-                            </div>
-                          )}
-                          {waypoint.notes && (
-                            <div style={{ fontSize: '0.75rem', color: COLORS.neutral700, marginTop: '0.25rem', fontStyle: 'italic' }}>
-                              {waypoint.notes}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            )}
-
             {/* Timestamps */}
-            <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: `1px solid ${COLORS.neutral200}` }}>
+            <div>
               <h3 style={{ margin: 0, marginBottom: '0.75rem', fontSize: '0.875rem', color: COLORS.neutral700 }}>
                 Timeline
               </h3>
