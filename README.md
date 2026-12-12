@@ -274,7 +274,6 @@ fire-santa-run/
 │   ├── context/            # React Context providers
 │   ├── hooks/              # Custom React hooks
 │   └── services/           # API service layer
-├── staticwebapp.config.json # Legacy SWA config (retired; not a deploy target)
 ├── MASTER_PLAN.md          # Forward-looking product plan (concise)
 └── README.md               # This file
 ```
@@ -401,7 +400,7 @@ See [`infra/README.md`](./infra/README.md#seasonal-scaling-read-before-december)
 - No secrets in repository
 - Environment variables for all sensitive data
 - Secret rotation every 90 days recommended
-- **Content Security Policy** headers configured in staticwebapp.config.json
+- **Content Security Policy** headers configured in `server/src/app.ts`
 
 See [Secrets Management Guide](./docs/SECRETS_MANAGEMENT.md#security-best-practices) for security best practices.
 

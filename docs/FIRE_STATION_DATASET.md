@@ -103,7 +103,7 @@ const results = await searchStations({
 **Example Requests**:
 
 There is no proxy endpoint to call — query the ArcGIS source directly (see
-`utils/fireStationData.ts` or equivalent for the exact query shape used
+the removed `utils/fireStationData.ts` (see git history) for the exact query shape used
 client-side):
 
 ```bash
