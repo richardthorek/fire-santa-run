@@ -18,7 +18,7 @@
     "@azure/identity": "^4.14.1",
     "@azure/storage-blob": "^12.34.0",
     "@hono/node-server": "^2.1.11",
-    "applicationinsights": "^2.9.8",
+    "applicationinsights": "^3.17.1",
     "hono": "^5.0.1",
     "pdfkit": "^0.21.0",
     "web-push": "^3.6.7",
