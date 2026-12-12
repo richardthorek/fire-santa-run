@@ -203,12 +203,8 @@ fi
 # live rather than guessing the hostname pattern.
 
 if [[ "$ENVIRONMENT" == "prod" ]]; then
-  DEFAULT_ORIGIN="https://firesantarun.com.au"
-  # CORS accepts both the current domain and the incoming stationkit.com.au
-  # subdomain during the suite rebrand transition — narrow this back to a
-  # single origin once DNS for santa.stationkit.com.au is live and traffic
-  # has cut over.
-  DEFAULT_CORS_ORIGIN="https://firesantarun.com.au,https://santa.stationkit.com.au"
+  DEFAULT_ORIGIN="https://santa.stationkit.com.au"
+  DEFAULT_CORS_ORIGIN="https://santa.stationkit.com.au"
 else
   CONTAINER_FQDN=$(az containerapp show \
     --name "$APP_NAME" \

@@ -15,11 +15,8 @@ import { ogImageRouter } from './routes/ogImage.js';
 import { adminRouter } from './routes/admin.js';
 
 const isDevMode = process.env.DEV_MODE === 'true';
-// CORS_ORIGIN may be a comma-separated list. Default covers both the current
-// production domain and the incoming stationkit.com.au subdomain during the
-// suite rebrand transition — drop firesantarun.com.au once DNS for
-// santa.stationkit.com.au is live and traffic has cut over.
-const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || 'https://firesantarun.com.au,https://santa.stationkit.com.au')
+// CORS_ORIGIN may be a comma-separated list. Default is the public domain.
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || 'https://santa.stationkit.com.au')
   .split(',')
   .map((o) => o.trim())
   .filter(Boolean);
