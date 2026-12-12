@@ -31,12 +31,12 @@ class WakeLockService {
       
       this.wakeLock.addEventListener('release', () => {
         if (import.meta.env.DEV) {
-          console.log('Wake lock released');
+          console.info('Wake lock released');
         }
       });
 
       if (import.meta.env.DEV) {
-        console.log('Wake lock acquired');
+        console.info('Wake lock acquired');
       }
       return true;
     } catch (error) {
@@ -54,7 +54,7 @@ class WakeLockService {
         await this.wakeLock.release();
         this.wakeLock = null;
         if (import.meta.env.DEV) {
-          console.log('Wake lock released manually');
+          console.info('Wake lock released manually');
         }
       } catch (error) {
         console.error('Failed to release wake lock:', error);

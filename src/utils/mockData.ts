@@ -197,7 +197,7 @@ export async function initializeMockData(
   }
 
   localStorage.setItem(MOCK_SEED_VERSION_KEY, MOCK_SEED_VERSION);
-  console.log('Mock data initialized successfully');
+  console.info('Mock data initialized successfully');
 }
 
 /**

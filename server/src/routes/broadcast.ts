@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Hono } from 'hono';
 import type { Context, Next } from 'hono';
 import { rateLimit } from '../utils/rateLimit.js';
@@ -99,8 +98,8 @@ async function requireRouteOwner(
   const client = await getTableClient(ROUTES_TABLE);
   try {
     await client.getEntity(brigadeId, routeId);
-  } catch (err: any) {
-    if (err?.statusCode === 404) {
+  } catch (err: unknown) {
+    if ((err as { statusCode?: number } | undefined)?.statusCode === 404) {
       return c.json({ error: 'Route not found' }, 404);
     }
     throw err;
@@ -173,7 +172,7 @@ broadcastRouter.post('/broadcast', async (c) => {
     }
 
     return c.json({ success: true, routeId: body.routeId, timestamp: body.timestamp }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error broadcasting location:', error);
     recordBroadcastFailure('POST /broadcast');
     return c.json({ error: 'Failed to broadcast location', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
@@ -218,7 +217,7 @@ broadcastRouter.post('/broadcast/editor-presence', async (c) => {
     // Relay to the private editors set only (never to public viewers).
     hub.broadcastEditorPresence(body.routeId, message);
     return c.json({ success: true }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error broadcasting editor presence:', error);
     recordBroadcastFailure('POST /broadcast/editor-presence');
     return c.json({ error: 'Failed to broadcast editor presence', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
@@ -268,7 +267,7 @@ broadcastRouter.post('/broadcast/status', async (c) => {
     }
 
     return c.json({ success: true, routeId: body.routeId, status: message.status }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error broadcasting run status:', error);
     recordBroadcastFailure('POST /broadcast/status');
     return c.json({ error: 'Failed to broadcast run status', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
@@ -298,7 +297,7 @@ broadcastRouter.post('/broadcast/route-update', async (c) => {
     });
 
     return c.json({ success: true, routeId: body.routeId }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error broadcasting route update:', error);
     recordBroadcastFailure('POST /broadcast/route-update');
     return c.json({ error: 'Failed to broadcast route update', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
@@ -319,7 +318,7 @@ broadcastRouter.post('/broadcast/viewer-count', async (c) => {
     }
     hub.pushViewerCount(body.routeId);
     return c.json({ success: true, routeId: body.routeId, count: hub.viewerCount(body.routeId) }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error broadcasting viewer count:', error);
     return c.json({ error: 'Failed to broadcast viewer count', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }

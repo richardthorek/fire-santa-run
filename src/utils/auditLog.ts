@@ -125,7 +125,7 @@ export function logAuditEvent(
 
   // In development, log to console
   if (import.meta.env.DEV || import.meta.env.VITE_DEV_MODE === 'true') {
-    console.log('[Audit]', {
+    console.info('[Audit]', {
       type: eventType,
       message,
       ...context,
