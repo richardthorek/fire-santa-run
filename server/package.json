@@ -25,12 +25,12 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
-    "@types/node": "^26.4.0",
+    "@types/node": "^26.6.12",
     "@types/pdfkit": "^0.13.9",
     "@types/web-push": "^3.6.4",
-    "@types/ws": "^8.18.1",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.23.13",
+    "@types/ws": "^8.18.2",
+    "rimraf": "^6.1.4",
+    "tsx": "^4.23.15",
     "typescript": "~7.0.2"
   }
 }
