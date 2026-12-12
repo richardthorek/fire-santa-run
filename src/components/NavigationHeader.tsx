@@ -1,104 +1,101 @@
 /**
  * NavigationHeader component
- * Top banner showing next turn instruction and distance
+ * Compact bar over the top of the navigator map: which stop the truck is
+ * heading to, whether it is on the current leg, and the menu button.
+ *
+ * Turn-by-turn directions live in the driving panel under the map. The
+ * off-route state here is about the CURRENT LEG only and never shows a turn
+ * distance.
  */
 
-import { ManeuverIcon } from './ManeuverIcon';
-import { formatDistance } from '../utils/mapbox';
-import { FLOATING_PANEL, Z_INDEX } from '../utils/constants';
+import { Menu, X } from 'lucide-react';
+import { FLOATING_PANEL, TOUCH_TARGET, Z_INDEX } from '../utils/constants';
+import { legStatusText, type NavigationLegStatus } from '../utils/navigation';
+
 
 export interface NavigationHeaderProps {
-  instruction: string;
-  distance: number;
-  maneuverType: string;
-  maneuverModifier?: string;
-  isOffRoute: boolean;
-  isRerouting: boolean;
+  /** 1-based number of the stop being driven to, or null when all are done. */
+  stopNumber: number | null;
+  totalStops: number;
+  stopName: string | null;
+  status: NavigationLegStatus;
+  isPaused?: boolean;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
 }
 
 export function NavigationHeader({
-  instruction,
-  distance,
-  maneuverType,
-  maneuverModifier,
-  isOffRoute,
-  isRerouting,
+  stopNumber,
+  totalStops,
+  stopName,
+  status,
+  isPaused = false,
+  menuOpen,
+  onToggleMenu,
 }: NavigationHeaderProps) {
-  // The instruction wraps (two lines on a phone) rather than being cut off
-  // with an ellipsis: a half-read street name is worse than a taller banner.
-  const instructionStyle: React.CSSProperties = {
-    fontSize: '1.1875rem',
-    fontWeight: 'bold',
-    lineHeight: 1.25,
-    overflowWrap: 'anywhere',
-  };
-  const distanceStyle: React.CSSProperties = {
-    fontSize: '1rem',
-    fontWeight: 800,
-    marginBottom: '0.125rem',
-    fontVariantNumeric: 'tabular-nums',
-  };
-
+  const offLeg = status === 'off-route' || status === 'rerouting';
   return (
     <div
       role="region"
-      aria-label="Next turn"
+      aria-label="Run status"
       style={{
-        // Positioned by the caller (NavigationView stacks it with the banners
-        // and control rail so nothing overlaps); defaults to in-flow.
         position: 'relative',
         zIndex: Z_INDEX.floatingPanel,
         pointerEvents: 'auto',
-        // Off-route: deep orange so white text stays AA (#FF7043 was 2.7:1)
-        backgroundColor: isOffRoute ? 'rgba(191, 54, 12, 0.95)' : 'rgba(211, 47, 47, 0.95)',
+        // Off route: deep orange so white text stays AA.
+        backgroundColor: offLeg ? 'rgba(191, 54, 12, 0.96)' : 'rgba(17, 21, 27, 0.92)',
         backdropFilter: FLOATING_PANEL.backdrop.blur,
-        color: 'white',
-        padding: FLOATING_PANEL.spacing.edge,
+        color: '#F5F7FA',
+        padding: '0.375rem 0.375rem 0.375rem 0.875rem',
         display: 'flex',
         alignItems: 'center',
-        gap: FLOATING_PANEL.spacing.edge,
+        gap: '0.5rem',
         boxShadow: FLOATING_PANEL.shadow.standard,
         borderRadius: FLOATING_PANEL.borderRadius.standard,
-        minHeight: FLOATING_PANEL.dimensions.navigationHeaderHeight,
       }}
     >
-      {/* Maneuver Icon */}
-      <div
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.04em', opacity: 0.9 }}>
+          {stopNumber !== null ? `STOP ${stopNumber} OF ${totalStops}` : `${totalStops} STOPS`}
+          {isPaused ? ' · PAUSED' : ''}
+        </div>
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            fontSize: '0.9375rem',
+            fontWeight: 800,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {legStatusText(status, stopName)}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onToggleMenu}
+        aria-expanded={menuOpen}
+        aria-controls="navigator-menu"
+        aria-label={menuOpen ? 'Close menu' : 'Open menu: voice, screen, pause and end run'}
         style={{
           flexShrink: 0,
-          backgroundColor: 'rgba(255,255,255,0.2)',
+          width: TOUCH_TARGET.recommended,
+          height: TOUCH_TARGET.recommended,
           borderRadius: '12px',
-          padding: '0.5rem',
-          width: '56px',
-          height: '56px',
+          border: '1px solid rgba(255,255,255,0.35)',
+          background: 'rgba(255,255,255,0.12)',
+          color: 'inherit',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          cursor: 'pointer',
+          padding: 0,
         }}
       >
-        <ManeuverIcon type={maneuverType} modifier={maneuverModifier} size={36} />
-      </div>
-
-      {/* Instruction Text */}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        {isRerouting ? (
-          <>
-            <div style={{ fontSize: '0.875rem', opacity: 0.9, marginBottom: '0.25rem' }}>
-              Recalculating route...
-            </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>
-              Please wait
-            </div>
-          </>
-        ) : (
-          <>
-            <div style={distanceStyle}>
-              {isOffRoute ? `Off route · ${formatDistance(distance)}` : `In ${formatDistance(distance)}`}
-            </div>
-            <div style={instructionStyle}>{instruction || 'Continue on route'}</div>
-          </>
-        )}
-      </div>
+        {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+      </button>
     </div>
   );
 }

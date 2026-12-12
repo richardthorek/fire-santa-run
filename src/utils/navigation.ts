@@ -4,6 +4,133 @@
  */
 
 import type { NavigationStep, Waypoint, GeoJSON } from '../types';
+import { formatDistance } from './mapbox';
+import { splitStepsIntoLegs } from './routeLegs';
+
+/**
+ * Radius (metres) within which the truck has arrived at a stop. One value for
+ * both the automatic completion and the driver's Done button, so the button
+ * never says "get closer" while the app has already counted the stop. Phone
+ * GPS under tree cover drifts 20-40m and stop pins often sit on a house set
+ * back from the road, which is why it is not tighter.
+ */
+export const ARRIVAL_RADIUS_M = 75;
+
+/** Hint under a disabled Done button. Built from ARRIVAL_RADIUS_M. */
+export const ARRIVAL_HINT = `Get within ${ARRIVAL_RADIUS_M} m of the stop`;
+
+/** Where the truck stands relative to the current leg, for the header. */
+export type NavigationLegStatus = 'on-route' | 'off-route' | 'rerouting' | 'loading' | 'finished';
+
+/** Text for the status line. Never contains a distance. */
+export function legStatusText(status: NavigationLegStatus, stopName: string | null): string {
+  switch (status) {
+    case 'off-route':
+      return 'Off route · finding a new way';
+    case 'rerouting':
+      return stopName ? `Rerouting to ${stopName}` : 'Rerouting';
+    case 'loading':
+      return 'Getting directions';
+    case 'finished':
+      return 'All stops done';
+    default:
+      return stopName ? `On route to ${stopName}` : 'On route';
+  }
+}
+
+/**
+ * Minutes to cover `distanceMeters` at the smoothed GPS speed, or at the
+ * fallback speed when there is none.
+ */
+export function estimateMinutes(
+  distanceMeters: number,
+  speedMetersPerSecond: number | null,
+  fallbackSpeedKmh: number,
+): number {
+  const speed = speedMetersPerSecond || (fallbackSpeedKmh * 1000) / 3600;
+  return Math.max(0, Math.round(distanceMeters / speed / 60));
+}
+
+/** Name to show (and speak) for a stop. */
+export function stopDisplayName(waypoint: Pick<Waypoint, 'name' | 'address' | 'order'>, number?: number): string {
+  return waypoint.name || waypoint.address || `Stop ${number ?? waypoint.order + 1}`;
+}
+
+/** The opening instruction of a leg: "Head to <stop> · <distance>". */
+export function formatHeadToInstruction(stopName: string, distanceMeters: number): string {
+  return `Head to ${stopName} · ${formatDistance(distanceMeters)}`;
+}
+
+/**
+ * Directions request for one leg: from the truck to the current stop, with
+ * the truck's heading as the origin bearing when it is known. A heading is
+ * only trusted when the device reports one (some report -1 or NaN when still).
+ */
+export function buildLegRequest(
+  origin: [number, number],
+  stop: Pick<Waypoint, 'coordinates'>,
+  heading: number | null | undefined,
+): { coordinates: [number, number][]; bearings: (number | null)[] } {
+  const usableHeading =
+    heading !== null && heading !== undefined && Number.isFinite(heading) && heading >= 0 ? heading : null;
+  return { coordinates: [origin, stop.coordinates], bearings: [usableHeading, null] };
+}
+
+/**
+ * The path to save and show viewers after an unplanned reroute: the new leg
+ * from the truck to the current stop, followed by the planned path for the
+ * rest of the run (from the current stop onward). Viewers keep seeing the
+ * whole run, not only the leg.
+ *
+ * The planned remainder comes from the planned steps split per leg; when they
+ * cannot be matched to the stops, the planned line is cut where the current
+ * stop projects onto it. With no planned path the leg alone is returned.
+ */
+export function composeReroutedPath(
+  leg: { geometry: GeoJSON.LineString; steps: NavigationStep[]; distance: number; duration: number },
+  planned: { geometry?: GeoJSON.LineString; steps?: NavigationStep[] },
+  waypoints: Waypoint[],
+  currentStopIndex: number,
+): { geometry: GeoJSON.LineString; navigationSteps: NavigationStep[]; distance: number; estimatedDuration: number } {
+  const legCoords = leg.geometry.coordinates as [number, number][];
+  const groups = planned.steps ? splitStepsIntoLegs(planned.steps, waypoints.length - 1) : null;
+
+  if (groups && currentStopIndex >= 0 && currentStopIndex <= groups.length) {
+    const tailSteps = groups.slice(currentStopIndex).flat();
+    const tailCoords = tailSteps.flatMap(s => (s.geometry?.coordinates ?? []) as [number, number][]);
+    return {
+      geometry: { type: 'LineString', coordinates: [...legCoords, ...tailCoords] },
+      navigationSteps: [...leg.steps, ...tailSteps],
+      distance: leg.distance + tailSteps.reduce((sum, s) => sum + s.distance, 0),
+      estimatedDuration: leg.duration + tailSteps.reduce((sum, s) => sum + s.duration, 0),
+    };
+  }
+
+  const stop = waypoints[currentStopIndex];
+  const plannedCoords = planned.geometry?.coordinates as [number, number][] | undefined;
+  if (stop && plannedCoords && plannedCoords.length >= 2) {
+    const cumulative = computeCumulativeDistances(plannedCoords);
+    const cut = projectOntoRoute(stop.coordinates, planned.geometry!, cumulative, null);
+    const tailCoords = [cut.point, ...plannedCoords.slice(cut.segmentIndex + 1)];
+    const total = cumulative[cumulative.length - 1] ?? 0;
+    const tailDistance = Math.max(0, total - cut.alongRouteDistance);
+    // No planned durations to hand: scale the leg's pace onto the remainder.
+    const pace = leg.distance > 0 ? leg.duration / leg.distance : 0;
+    return {
+      geometry: { type: 'LineString', coordinates: [...legCoords, ...tailCoords] },
+      navigationSteps: [...leg.steps],
+      distance: leg.distance + tailDistance,
+      estimatedDuration: leg.duration + tailDistance * pace,
+    };
+  }
+
+  return {
+    geometry: leg.geometry,
+    navigationSteps: [...leg.steps],
+    distance: leg.distance,
+    estimatedDuration: leg.duration,
+  };
+}
 
 /**
  * Calculate distance between two coordinates using Haversine formula

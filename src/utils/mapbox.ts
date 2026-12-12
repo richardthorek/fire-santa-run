@@ -148,17 +148,44 @@ export async function reverseGeocodeDetailed(
   };
 }
 
-/**
- * Get optimized route with turn-by-turn navigation from Mapbox Directions API
- */
-export async function getDirections(
-  coordinates: [number, number][]
-): Promise<{
+export interface DirectionsOptions {
+  /**
+   * One compass heading (degrees, 0 = north) per coordinate, or null where
+   * there is none. Sent as Mapbox `bearings`, so the route leaves the first
+   * point in the direction the truck is already facing instead of starting
+   * with a U-turn.
+   */
+  bearings?: (number | null)[];
+}
+
+/** How far (degrees either side) the road may differ from a given bearing. */
+const BEARING_RANGE_DEGREES = 45;
+
+/** Mapbox `bearings` value: `angle,range` per coordinate, empty where unknown. */
+export function formatBearingsParam(bearings: (number | null)[]): string {
+  return bearings
+    .map(b =>
+      b === null || !Number.isFinite(b)
+        ? ''
+        : `${Math.round(((b % 360) + 360) % 360)},${BEARING_RANGE_DEGREES}`,
+    )
+    .join(';');
+}
+
+export interface DirectionsResult {
   geometry: GeoJSON.LineString;
   distance: number;
   duration: number;
   steps: NavigationStep[];
-}> {
+}
+
+/**
+ * Get optimized route with turn-by-turn navigation from Mapbox Directions API
+ */
+export async function getDirections(
+  coordinates: [number, number][],
+  options: DirectionsOptions = {},
+): Promise<DirectionsResult> {
   if (!MAPBOX_TOKEN) {
     throw new Error('Mapbox token not configured');
   }
@@ -177,6 +204,13 @@ export async function getDirections(
     overview: 'full',
     language: 'en',
   });
+
+  if (options.bearings && options.bearings.some(b => b !== null)) {
+    if (options.bearings.length !== coordinates.length) {
+      throw new Error('bearings must have one entry per coordinate');
+    }
+    params.append('bearings', formatBearingsParam(options.bearings));
+  }
 
   const response = await fetch(`${DIRECTIONS_API}/${coords}?${params}`);
   

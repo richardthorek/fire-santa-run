@@ -1,94 +1,123 @@
 /**
- * Custom hook for managing turn-by-turn navigation state
- * Handles location tracking, instruction updates, rerouting, and waypoint completion
+ * Custom hook for turn-by-turn navigation, one leg at a time.
+ *
+ * The navigator never follows the whole planned route. It asks Mapbox for ONE
+ * leg: from the truck's current position to the current stop (the first stop
+ * not yet done or skipped). Instructions, the "then" line, off-route checks
+ * and the distance to the stop all come from that leg only. When the stop is
+ * done (automatically within ARRIVAL_RADIUS_M, or by the driver's Done
+ * button) or skipped, the next leg is requested straight away from where the
+ * truck is. A leg for a stop that is no longer current is never used, so a
+ * step from a previous leg can't be shown.
  */
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useGeolocation } from './useGeolocation';
-import type { Route, Waypoint } from '../types';
+import type { GeoJSON, NavigationStep, Route, Waypoint } from '../types';
 import {
-  findNextWaypoint,
-  calculateRouteProgress,
-  calculateETA,
-  formatETA,
-  isNearWaypoint,
+  ARRIVAL_RADIUS_M,
+  buildLegRequest,
   calculateDistance,
+  calculateETA,
+  composeReroutedPath,
   computeCumulativeDistances,
   computeStepAlongDistances,
-  projectOntoRoute,
+  estimateMinutes,
   findCurrentStep,
+  findNextWaypoint,
+  formatETA,
+  formatHeadToInstruction,
+  isNearWaypoint,
+  projectOntoRoute,
+  stopDisplayName,
   updateSmoothedSpeed,
 } from '../utils/navigation';
 import {
   voiceService,
   formatInstructionForVoice,
   announceWaypointArrival,
-  announceOffRoute,
   announceRouteComplete,
 } from '../utils/voice';
 import { getDirections } from '../utils/mapbox';
 import { calculateRealTimeETAs } from '../utils/routeHelpers';
 
-/**
- * Radius (metres) within which the navigator is considered "arrived" at a stop
- * and it auto-completes. Phone GPS under tree cover / near buildings drifts
- * 20–40m, and stop pins often sit on a house set back from the road, so 50m was
- * too tight to fire reliably. The manual "Skip to next stop" control is the
- * fallback when it still doesn't.
- */
-const WAYPOINT_ARRIVAL_RADIUS_M = 75;
+export { ARRIVAL_RADIUS_M };
 
-/** Off-route debounce/reroute thresholds. GPS jitter near a route line (tree
- *  cover, urban canyons) routinely reads 20–60m off for a fix or two; without
- *  debouncing that flickered the banner and could trigger spurious reroutes. */
+/** Off-route debounce thresholds, measured against the CURRENT LEG. GPS
+ *  jitter near a road routinely reads 20-60m off for a fix or two; without
+ *  debouncing the state flickered and could trigger needless reroutes. */
 const OFF_ROUTE_ENTER_METERS = 60;
 const OFF_ROUTE_CLEAR_METERS = 40;
 const OFF_ROUTE_CONSECUTIVE_FIXES = 3;
 const OFF_ROUTE_DEBOUNCE_MS = 8_000;
-const AUTO_REROUTE_AFTER_MS = 15_000;
+/** At most one automatic reroute in this window. */
 const MIN_MS_BETWEEN_REROUTES = 30_000;
+/** The opening "Head to <stop>" line shows until the truck is this far along a new leg. */
+const LEG_OPENING_METERS = 30;
+/** After a failed leg request (offline, no token), wait this long before trying again. */
+export const LEG_RETRY_MS = 15_000;
 
 /** Realistic fallback speed for a Santa run when GPS speed is unavailable or
- *  the truck is stationary — well below the generic "urban" default, which
- *  produced wildly optimistic ETAs for a walking-pace parade route. */
+ *  the truck is stationary, well below a generic urban default. */
 const FALLBACK_SPEED_KMH = 15;
+
+/** Directions for the leg to one stop. */
+export interface NavigationLeg {
+  stopId: string;
+  geometry: GeoJSON.LineString;
+  steps: NavigationStep[];
+  distance: number;
+  duration: number;
+}
 
 export interface NavigationState {
   isNavigating: boolean;
   currentStepIndex: number;
+  /** What to do next. "Head to <stop> · <distance>" at the start of a leg, or while the leg is loading. */
   currentInstruction: string;
+  /** 'head-to' for the opening line of a leg, 'step' for a turn from the leg. */
+  instructionKind: 'head-to' | 'step';
+  maneuverType: string;
+  maneuverModifier?: string;
   distanceToNextManeuver: number;
+  /** The instruction after the current one on the same leg, or null. */
+  thenInstruction: string | null;
+  thenManeuverType?: string;
+  thenManeuverModifier?: string;
+  /** The current stop: the first one not yet done or skipped. */
   nextWaypoint: Waypoint | null;
+  /** 1-based number of the current stop. */
+  nextWaypointNumber: number | null;
+  /** Along the leg when it is loaded, otherwise straight-line. */
   distanceToNextWaypoint: number;
   etaToNextWaypoint: string | null;
-  /** Minutes ahead (positive) or behind (negative) the planned schedule. Null until a waypoint with both estimatedArrival and actualArrival exists. */
+  minutesToNextWaypoint: number | null;
+  /** Minutes ahead (positive) or behind (negative) the planned schedule. */
   scheduleVarianceMinutes: number | null;
   routeProgress: number;
+  /** Truly off the current leg (debounced). */
   isOffRoute: boolean;
   isRerouting: boolean;
+  /** A leg is being requested for the current stop. */
+  isLoadingLeg: boolean;
+  hasLeg: boolean;
   completedWaypointIds: string[];
-  showOffRouteBanner: boolean;
+  skippedWaypointIds: string[];
   rerouteCount: number;
 }
 
 export interface UseNavigationOptions {
   route: Route;
   /** Fired once when the run completes; `finalRoute` includes the very last
-   *  waypoint's completion (unlike reading the hook's own `updatedRoute`
-   *  from the same render, which can be one render behind the state update
-   *  that triggered this callback). */
+   *  waypoint's completion. */
   onRouteComplete?: (rerouteCount: number, finalRoute: Route) => void;
-  /** Called after a reroute with the new path. */
+  /** Called after an off-route reroute with the new path, to save and share. */
   onRerouted?: (update: RerouteUpdate) => void;
-  /** Fired for every waypoint completion (auto-arrival or manual skip), with
-   *  the full up-to-date waypoints array so callers can persist without
-   *  reconstructing it from a possibly-stale route reference. */
+  /** Fired for every stop that is done or skipped, with the full up-to-date
+   *  waypoints array so callers can persist it. */
   onWaypointComplete?: (waypoint: Waypoint, waypoints: Waypoint[]) => void;
   voiceEnabled?: boolean;
-  /** Gates the underlying geolocation watch. iOS Safari silently denies
-   *  location requests that aren't triggered by a direct user gesture (no
-   *  native prompt, just an immediate PERMISSION_DENIED) — so callers should
-   *  default this to false and only flip it true from a tap handler. */
+  /** Gates the underlying geolocation watch (iOS needs a user gesture). */
   locationEnabled?: boolean;
 }
 
@@ -102,6 +131,14 @@ export interface RerouteUpdate {
   nextWaypointName?: string;
 }
 
+type LegReason = 'start' | 'advance' | 'reroute';
+
+function speak(text: string, priority: 'high' | 'low' = 'high') {
+  voiceService.speak(text, priority).catch(() => {
+    // Ignore voice errors (e.g. interrupted)
+  });
+}
+
 export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointComplete, voiceEnabled = true, locationEnabled = true }: UseNavigationOptions) {
   const { position, error: locationError, permission } = useGeolocation({
     watch: locationEnabled,
@@ -109,95 +146,100 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     backgroundTracking: true,
   });
 
-  const [isNavigating, setIsNavigating] = useState(
-    () => route.status === 'active',
-  );
+  const [isNavigating, setIsNavigating] = useState(() => route.status === 'active');
   const [isRerouting, setIsRerouting] = useState(false);
-  // Seeded from any waypoints already marked completed (e.g. resuming after a
-  // page reload mid-run) rather than always starting empty.
+  const [isLoadingLeg, setIsLoadingLeg] = useState(false);
+  // Seeded from stops already done (resuming after a reload mid-run).
   const [completedWaypointIds, setCompletedWaypointIds] = useState<string[]>(
     () => route.waypoints.filter(wp => wp.isCompleted).map(wp => wp.id),
   );
+  const [skippedWaypointIds, setSkippedWaypointIds] = useState<string[]>([]);
   const [updatedRoute, setUpdatedRoute] = useState<Route>(route);
+  const [leg, setLeg] = useState<NavigationLeg | null>(null);
   const [rerouteCount, setRerouteCount] = useState(0);
   const [isOffRouteDebounced, setIsOffRouteDebounced] = useState(false);
-  const [offRouteBannerDismissed, setOffRouteBannerDismissed] = useState(false);
 
-  // Per-step voice de-duplication: a step gets at most one "approach"
-  // announcement (spoken once when first within range) and one "now"
-  // announcement (within ~40m). Sets rather than a single "last step" marker so
-  // GPS jitter that flips findCurrentStep between adjacent steps can't re-trigger
-  // an announcement. Cleared on start and after a reroute (steps change).
+  // Stops that are done or skipped. Updated synchronously so a stop can only
+  // ever be finished once, even if arrival and a Done tap land together.
+  const finishedIdsRef = useRef<Set<string>>(new Set(route.waypoints.filter(wp => wp.isCompleted).map(wp => wp.id)));
+  // Latest waypoints, updated synchronously on each finish so two finishes in
+  // one tick build on each other rather than on a stale render.
+  const waypointsRef = useRef<Waypoint[]>(route.waypoints);
+
+  // The planned path, kept to rebuild the full run after a reroute.
+  const plannedRef = useRef<{ geometry?: GeoJSON.LineString; steps?: NavigationStep[] }>({
+    geometry: route.geometry,
+    steps: route.navigationSteps,
+  });
+
+  // Leg request bookkeeping. Each request gets a sequence number; a response
+  // for an older request (or for a stop that is no longer current) is dropped.
+  const legSeqRef = useRef(0);
+  const legInFlightRef = useRef<{ stopId: string; seq: number } | null>(null);
+  const legFailureRef = useRef<{ stopId: string; at: number } | null>(null);
+  const hasRequestedFirstLegRef = useRef(false);
+
+  // Per-step voice de-duplication for the current leg. Cleared on each new leg.
   const announcedApproachStepsRef = useRef<Set<number>>(new Set());
   const announcedImminentStepsRef = useRef<Set<number>>(new Set());
-  const lastAnnouncedWaypointRef = useRef<string | null>(null);
-  const waypointCompletionQueueRef = useRef<Set<string>>(new Set());
-  // Frozen plan-time estimated arrival per waypoint id, captured at navigation
-  // start. The live ETA recalc overwrites waypoint.estimatedArrival, so the
-  // schedule-variance indicator must compare against this immutable baseline.
-  // Held in state (not a ref) so it can be read safely during render.
+  // Frozen plan-time arrival per stop, captured at navigation start.
   const [plannedArrivals, setPlannedArrivals] = useState<Map<string, string>>(new Map());
 
-  // Monotonic along-route progress, carried between GPS ticks so a looping
-  // route that revisits an intersection resolves to the current pass rather
-  // than snapping back to an earlier one. Committed in an effect (not during
-  // render) so reading it while computing this tick's match stays pure.
+  // Monotonic along-leg progress carried between GPS ticks.
   const lastAlongRouteDistanceRef = useRef<number | null>(null);
-
-  // Smoothed (EMA) GPS speed in m/s, used for ETAs instead of the raw,
-  // jittery instantaneous reading. Committed in an effect, read during render.
+  // Smoothed (EMA) GPS speed in m/s for ETAs.
   const smoothedSpeedRef = useRef<number | null>(null);
 
   // Off-route debounce bookkeeping.
   const offRouteConsecutiveRef = useRef(0);
-  const offRouteSinceRef = useRef<number | null>(null); // when the current off-route run started
-  const offRouteConfirmedAtRef = useRef<number | null>(null); // when isOffRouteDebounced last became true
-  const lastRerouteAtRef = useRef<number>(0);
+  const offRouteSinceRef = useRef<number | null>(null);
+  const lastRerouteAtRef = useRef<number>(-Infinity);
 
-  // Latest route/position, for the ETA interval effect below — read from a
-  // ref rather than a dependency so the interval isn't torn down and rebuilt
-  // on every GPS tick.
   const updatedRouteRef = useRef(updatedRoute);
   useEffect(() => {
     updatedRouteRef.current = updatedRoute;
+    // Keep the synchronous copy in step with state (ETA refreshes), without
+    // ever un-finishing a stop.
+    waypointsRef.current = updatedRoute.waypoints.map(wp =>
+      finishedIdsRef.current.has(wp.id) && !wp.isCompleted
+        ? (waypointsRef.current.find(w => w.id === wp.id) ?? { ...wp, isCompleted: true })
+        : wp,
+    );
   }, [updatedRoute]);
 
-  // Configure voice settings
+  const voiceEnabledRef = useRef(voiceEnabled);
   useEffect(() => {
-    voiceService.updateSettings({
-      enabled: voiceEnabled,
-      language: 'en-AU'
-    });
+    voiceEnabledRef.current = voiceEnabled;
+    voiceService.updateSettings({ enabled: voiceEnabled, language: 'en-AU' });
   }, [voiceEnabled]);
 
-  // Precomputed ONCE per route geometry/steps (route load, reroute) — not per
-  // GPS tick. This is the whole point of the along-route approach: the
-  // expensive walk over every vertex/maneuver happens only when the route
-  // actually changes shape.
+  const onReroutedRef = useRef(onRerouted);
+  useEffect(() => {
+    onReroutedRef.current = onRerouted;
+  }, [onRerouted]);
+
+  // The current stop: first not done or skipped.
+  const currentStop = useMemo(() => findNextWaypoint(updatedRoute.waypoints), [updatedRoute.waypoints]);
+  const currentStopIndex = currentStop ? updatedRoute.waypoints.findIndex(wp => wp.id === currentStop.id) : -1;
+
+  // Only a leg for the CURRENT stop is ever used.
+  const activeLeg = leg && currentStop && leg.stopId === currentStop.id ? leg : null;
+
   const cumulativeDistances = useMemo(
-    () => (updatedRoute.geometry ? computeCumulativeDistances(updatedRoute.geometry.coordinates) : []),
-    [updatedRoute.geometry],
+    () => (activeLeg ? computeCumulativeDistances(activeLeg.geometry.coordinates) : []),
+    [activeLeg],
   );
   const stepAlongDistances = useMemo(
-    () =>
-      updatedRoute.geometry && updatedRoute.navigationSteps
-        ? computeStepAlongDistances(updatedRoute.geometry, updatedRoute.navigationSteps, cumulativeDistances)
-        : [],
-    [updatedRoute.geometry, updatedRoute.navigationSteps, cumulativeDistances],
+    () => (activeLeg ? computeStepAlongDistances(activeLeg.geometry, activeLeg.steps, cumulativeDistances) : []),
+    [activeLeg, cumulativeDistances],
   );
 
-  // The single per-tick projection: one call to projectOntoRoute, reused for
-  // the current step/instruction, distance-to-maneuver, route progress AND
-  // off-route distance — rather than each of those re-walking the route.
+  // One projection per GPS tick, against the current leg.
   const match = useMemo(() => {
-    if (!position || !updatedRoute.geometry || cumulativeDistances.length < 2) {
-      return null;
-    }
-    // Read the along-route distance committed from the PREVIOUS tick (see the
-    // commit effect below) to anchor this tick's search window; never mutated here.
+    if (!position || !activeLeg || cumulativeDistances.length < 2) return null;
     const projection = projectOntoRoute(
       position.coordinates,
-      updatedRoute.geometry,
+      activeLeg.geometry,
       cumulativeDistances,
       lastAlongRouteDistanceRef.current,
     );
@@ -205,433 +247,368 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       stepAlongDistances.length > 0
         ? findCurrentStep(projection.alongRouteDistance, stepAlongDistances)
         : { stepIndex: 0, distanceToManeuver: 0 };
-    const totalRouteLength = cumulativeDistances[cumulativeDistances.length - 1] ?? 0;
-    const routeProgress = calculateRouteProgress(projection.alongRouteDistance, totalRouteLength);
+    const legLength = cumulativeDistances[cumulativeDistances.length - 1] ?? 0;
+    return { projection, stepIndex, distanceToManeuver, legLength };
+  }, [position, activeLeg, cumulativeDistances, stepAlongDistances]);
 
-    return { projection, stepIndex, distanceToManeuver, routeProgress };
-  }, [position, updatedRoute.geometry, cumulativeDistances, stepAlongDistances]);
-
-  // Commit the monotonic along-route progress ref after render, so the next
-  // tick's projection window is anchored on it. Doing this in an effect (not
-  // during the useMemo above) keeps that computation pure.
   useEffect(() => {
-    if (match) {
-      lastAlongRouteDistanceRef.current = match.projection.alongRouteDistance;
-    }
+    if (match) lastAlongRouteDistanceRef.current = match.projection.alongRouteDistance;
   }, [match]);
 
-  // Smooth GPS speed via EMA, ignoring null/near-zero readings (stopped at a
-  // stop, waiting at lights) so a brief pause doesn't collapse the estimate.
   useEffect(() => {
     if (!position) return;
     smoothedSpeedRef.current = updateSmoothedSpeed(smoothedSpeedRef.current, position.speed);
   }, [position]);
 
-  // Calculate navigation state from position (derived state, no setState in effect)
   const navigationState = useMemo<NavigationState>(() => {
-    if (!isNavigating || !position || !updatedRoute.geometry || !updatedRoute.navigationSteps || !match) {
-      return {
-        isNavigating,
-        currentStepIndex: 0,
-        currentInstruction: '',
-        distanceToNextManeuver: 0,
-        nextWaypoint: null,
-        distanceToNextWaypoint: 0,
-        etaToNextWaypoint: null,
-        scheduleVarianceMinutes: null,
-        routeProgress: 0,
-        isOffRoute: false,
-        isRerouting,
-        completedWaypointIds,
-        showOffRouteBanner: false,
-        rerouteCount,
-      };
-    }
+    const total = updatedRoute.waypoints.length;
+    const finishedCount = updatedRoute.waypoints.filter(wp => wp.isCompleted).length;
+    const stopName = currentStop ? stopDisplayName(currentStop, currentStopIndex + 1) : '';
 
-    const steps = updatedRoute.navigationSteps;
-    const userLocation = position.coordinates;
-    const { stepIndex, distanceToManeuver, routeProgress } = match;
-    const currentStep = steps[stepIndex];
+    const base: NavigationState = {
+      isNavigating,
+      currentStepIndex: 0,
+      currentInstruction: '',
+      instructionKind: 'head-to',
+      maneuverType: 'depart',
+      distanceToNextManeuver: 0,
+      thenInstruction: null,
+      nextWaypoint: isNavigating ? currentStop : null,
+      nextWaypointNumber: isNavigating && currentStop ? currentStopIndex + 1 : null,
+      distanceToNextWaypoint: 0,
+      etaToNextWaypoint: null,
+      minutesToNextWaypoint: null,
+      scheduleVarianceMinutes: null,
+      routeProgress: total > 0 ? (finishedCount / total) * 100 : 0,
+      isOffRoute: false,
+      isRerouting,
+      isLoadingLeg,
+      hasLeg: activeLeg !== null,
+      completedWaypointIds,
+      skippedWaypointIds,
+      rerouteCount,
+    };
 
-    // Find next waypoint
-    const nextWaypoint = findNextWaypoint(updatedRoute.waypoints);
-    const distanceToNextWaypoint = nextWaypoint
-      ? calculateDistance(userLocation, nextWaypoint.coordinates)
-      : 0;
+    if (!isNavigating || !position || !currentStop) return base;
 
-    // ETA uses the smoothed speed (falls back to a realistic Santa-run crawl
-    // speed, not a generic urban default) rather than the raw, jittery GPS
-    // speed reading.
-    // Read-only: the smoothed speed is committed from an effect (see above), never mutated here.
-    const eta = nextWaypoint
-      ? calculateETA(distanceToNextWaypoint, smoothedSpeedRef.current, FALLBACK_SPEED_KMH)
-      : null;
+    // Distance to the stop: along the leg when we have it, else straight-line.
+    const distanceToStop = match
+      ? Math.max(0, match.legLength - match.projection.alongRouteDistance)
+      : calculateDistance(position.coordinates, currentStop.coordinates);
+    // Read-only: the smoothed speed is committed from an effect, never mutated here.
+    const speed = smoothedSpeedRef.current;
+    const eta = calculateETA(distanceToStop, speed, FALLBACK_SPEED_KMH);
+    const minutes = estimateMinutes(distanceToStop, speed, FALLBACK_SPEED_KMH);
 
-    // Schedule variance: compare the FROZEN planned arrival (captured at nav
-    // start) against the actual arrival for the most recently completed
-    // waypoint. Positive = ahead of schedule (arrived earlier than planned).
-    // Only meaningful once the run has actually started. Before that, the
-    // planned times are in the future and "N min ahead" is misleading.
+    // Schedule variance against the frozen plan, once the run is live.
     let scheduleVarianceMinutes: number | null = null;
-    const runStarted = updatedRoute.status === 'active';
-    const completedWithTimes = runStarted
-      ? updatedRoute.waypoints.filter(
-          (wp) => wp.isCompleted && wp.actualArrival && plannedArrivals.has(wp.id),
-        )
-      : [];
-    if (completedWithTimes.length > 0) {
-      const last = completedWithTimes[completedWithTimes.length - 1];
-      const plannedMs = new Date(plannedArrivals.get(last.id)!).getTime();
-      const actualMs = new Date(last.actualArrival!).getTime();
-      if (!Number.isNaN(plannedMs) && !Number.isNaN(actualMs)) {
-        scheduleVarianceMinutes = Math.round((plannedMs - actualMs) / 60_000);
+    if (updatedRoute.status === 'active') {
+      const withTimes = updatedRoute.waypoints.filter(
+        wp => wp.isCompleted && wp.actualArrival && plannedArrivals.has(wp.id),
+      );
+      const last = withTimes[withTimes.length - 1];
+      if (last) {
+        const plannedMs = new Date(plannedArrivals.get(last.id)!).getTime();
+        const actualMs = new Date(last.actualArrival!).getTime();
+        if (!Number.isNaN(plannedMs) && !Number.isNaN(actualMs)) {
+          scheduleVarianceMinutes = Math.round((plannedMs - actualMs) / 60_000);
+        }
       }
     }
 
-    return {
-      isNavigating,
-      currentStepIndex: stepIndex,
-      currentInstruction: currentStep?.instruction || '',
-      distanceToNextManeuver: distanceToManeuver,
-      nextWaypoint,
-      distanceToNextWaypoint,
-      etaToNextWaypoint: eta ? formatETA(eta) : null,
+    const legFraction = match && match.legLength > 0 ? match.projection.alongRouteDistance / match.legLength : 0;
+    const routeProgress = total > 0 ? Math.min(100, ((finishedCount + legFraction) / total) * 100) : 0;
+
+    const common = {
+      ...base,
+      distanceToNextWaypoint: distanceToStop,
+      etaToNextWaypoint: formatETA(eta),
+      minutesToNextWaypoint: minutes,
       scheduleVarianceMinutes,
       routeProgress,
       isOffRoute: isOffRouteDebounced,
-      isRerouting,
-      completedWaypointIds,
-      showOffRouteBanner: isOffRouteDebounced && !offRouteBannerDismissed && !isRerouting,
-      rerouteCount,
     };
-  }, [isNavigating, position, updatedRoute, isRerouting, completedWaypointIds, rerouteCount, plannedArrivals, match, isOffRouteDebounced, offRouteBannerDismissed]);
 
-  // Start navigation
+    const headTo = formatHeadToInstruction(stopName, distanceToStop);
+    if (!activeLeg || !match) {
+      return { ...common, currentInstruction: headTo, distanceToNextManeuver: distanceToStop };
+    }
+
+    const steps = activeLeg.steps;
+    const { stepIndex, distanceToManeuver } = match;
+    // At the start of a leg the instruction is "Head to <stop> · <distance>",
+    // with the first turn as the "then" line, until the truck is under way.
+    const isOpening =
+      steps.length === 0 ||
+      steps[stepIndex]?.maneuver.type === 'depart' ||
+      (stepIndex <= 1 && match.projection.alongRouteDistance < LEG_OPENING_METERS);
+    const step = isOpening ? undefined : steps[stepIndex];
+    const then = isOpening ? steps.find(s => s.maneuver.type !== 'depart') : steps[stepIndex + 1];
+    return {
+      ...common,
+      currentStepIndex: stepIndex,
+      currentInstruction: step ? step.instruction : headTo,
+      instructionKind: step ? 'step' : 'head-to',
+      maneuverType: step?.maneuver.type ?? 'depart',
+      maneuverModifier: step?.maneuver.modifier,
+      distanceToNextManeuver: step ? distanceToManeuver : distanceToStop,
+      thenInstruction: then?.instruction ?? null,
+      thenManeuverType: then?.maneuver.type,
+      thenManeuverModifier: then?.maneuver.modifier,
+    };
+  }, [isNavigating, position, updatedRoute, currentStop, currentStopIndex, activeLeg, match, isRerouting, isLoadingLeg, completedWaypointIds, skippedWaypointIds, rerouteCount, plannedArrivals, isOffRouteDebounced]);
+
+  /** Request the leg from `origin` to `stop`. */
+  const requestLeg = useCallback(async (
+    stop: Waypoint,
+    origin: { coordinates: [number, number]; heading: number | null },
+    reason: LegReason,
+  ) => {
+    const seq = ++legSeqRef.current;
+    legInFlightRef.current = { stopId: stop.id, seq };
+    setIsLoadingLeg(true);
+    if (reason === 'reroute') setIsRerouting(true);
+
+    const stopNumber = waypointsRef.current.findIndex(wp => wp.id === stop.id) + 1;
+    const name = stopDisplayName(stop, stopNumber);
+    const { coordinates, bearings } = buildLegRequest(origin.coordinates, stop, origin.heading);
+
+    try {
+      const directions = await getDirections(coordinates, { bearings });
+      if (seq !== legSeqRef.current || finishedIdsRef.current.has(stop.id)) return; // superseded
+
+      legFailureRef.current = null;
+      lastAlongRouteDistanceRef.current = null;
+      offRouteConsecutiveRef.current = 0;
+      offRouteSinceRef.current = null;
+      setIsOffRouteDebounced(false);
+      announcedApproachStepsRef.current = new Set([0]); // the opening is spoken below
+      announcedImminentStepsRef.current = new Set([0]);
+      setLeg({
+        stopId: stop.id,
+        geometry: directions.geometry,
+        steps: directions.steps,
+        distance: directions.distance,
+        duration: directions.duration,
+      });
+
+      if (reason === 'reroute') {
+        setRerouteCount(c => c + 1);
+        const index = waypointsRef.current.findIndex(wp => wp.id === stop.id);
+        const path = composeReroutedPath(
+          { geometry: directions.geometry, steps: directions.steps, distance: directions.distance, duration: directions.duration },
+          plannedRef.current,
+          waypointsRef.current,
+          index,
+        );
+        setUpdatedRoute(prev => ({
+          ...prev,
+          geometry: path.geometry,
+          navigationSteps: path.navigationSteps,
+          distance: path.distance,
+          estimatedDuration: path.estimatedDuration,
+        }));
+        onReroutedRef.current?.({ ...path, nextWaypointName: name });
+      } else if (voiceEnabledRef.current) {
+        const opening = formatHeadToInstruction(name, directions.distance).replace(' · ', ', ');
+        speak(reason === 'start' ? `Navigation started. ${opening}` : `Next, ${opening.charAt(0).toLowerCase()}${opening.slice(1)}`);
+      }
+    } catch (error) {
+      if (seq !== legSeqRef.current) return;
+      console.error('Could not get directions for the next leg:', error);
+      legFailureRef.current = { stopId: stop.id, at: Date.now() };
+      if (reason === 'start' && voiceEnabledRef.current) speak(`Navigation started. Head to ${name}`);
+    } finally {
+      if (seq === legSeqRef.current) {
+        legInFlightRef.current = null;
+        setIsLoadingLeg(false);
+        setIsRerouting(false);
+      }
+    }
+  }, []);
+
+  // Make sure there is a leg for the current stop: on start, and straight
+  // after each stop is done or skipped. Always from the truck's position.
+  useEffect(() => {
+    if (!isNavigating || !position || !currentStop) return;
+    if (leg && leg.stopId === currentStop.id) return;
+    const inFlight = legInFlightRef.current;
+    if (inFlight && inFlight.stopId === currentStop.id) return;
+    const failure = legFailureRef.current;
+    if (failure && failure.stopId === currentStop.id && Date.now() - failure.at < LEG_RETRY_MS) return;
+
+    const reason: LegReason = hasRequestedFirstLegRef.current ? 'advance' : 'start';
+    hasRequestedFirstLegRef.current = true;
+    void requestLeg(currentStop, { coordinates: position.coordinates, heading: position.heading }, reason);
+  }, [isNavigating, position, currentStop, leg, requestLeg]);
+
   const startNavigation = useCallback(() => {
     setIsNavigating(true);
-    announcedApproachStepsRef.current.clear();
-    announcedImminentStepsRef.current.clear();
-    lastAnnouncedWaypointRef.current = null;
-
-    // Freeze the planned schedule so we can measure ahead/behind against it.
     const planned = new Map<string, string>();
-    for (const wp of updatedRoute.waypoints) {
+    for (const wp of updatedRouteRef.current.waypoints) {
       if (wp.estimatedArrival) planned.set(wp.id, wp.estimatedArrival);
     }
     setPlannedArrivals(planned);
+  }, []);
 
-    // Announce the first instruction (not just a generic "Navigation
-    // started") so the driver has something actionable straight away.
-    if (voiceEnabled) {
-      const firstInstruction = updatedRoute.navigationSteps?.[0]?.instruction;
-      const text = firstInstruction ? `Navigation started. ${firstInstruction}` : 'Navigation started';
-      voiceService.speak(text, 'high').catch(() => {
-        // Ignore voice errors
-      });
-    }
-  }, [voiceEnabled, updatedRoute]);
-
-  // Stop navigation
   const stopNavigation = useCallback(() => {
     setIsNavigating(false);
+    legSeqRef.current += 1; // drop any leg still loading
+    legInFlightRef.current = null;
     voiceService.cancel();
   }, []);
 
-  // Dismiss the off-route banner without rerouting. Auto-resets once the
-  // driver is back on route (see the debounce effect below).
-  const dismissOffRouteBanner = useCallback(() => {
-    setOffRouteBannerDismissed(true);
-  }, []);
+  /** Mark a stop done or skipped. Idempotent: a finished stop stays finished. */
+  const finishWaypoint = useCallback((waypointId: string, kind: 'done' | 'skipped') => {
+    if (finishedIdsRef.current.has(waypointId)) return;
+    const waypoint = waypointsRef.current.find(wp => wp.id === waypointId);
+    if (!waypoint) return;
+    finishedIdsRef.current.add(waypointId);
 
-  // Mark waypoint as completed
-  const completeWaypoint = useCallback((waypointId: string) => {
-    const waypoint = updatedRoute.waypoints.find(wp => wp.id === waypointId);
-    if (!waypoint || waypoint.isCompleted) return;
-
+    // Same data as before for both: the stop is marked completed with a time.
     const actualArrival = new Date().toISOString();
-    const completedWaypoint = { ...waypoint, isCompleted: true, actualArrival };
-    // Computed directly (not read back from state) so it's available
-    // synchronously for the completion callbacks below — reading the state
-    // setter's own updater result isn't possible, and re-deriving from
-    // `updatedRoute` after the setState call would still be the pre-update
-    // snapshot until the next render.
-    const newWaypoints = updatedRoute.waypoints.map(wp =>
-      wp.id === waypointId ? completedWaypoint : wp,
-    );
+    const finished = { ...waypoint, isCompleted: true, actualArrival };
+    const newWaypoints = waypointsRef.current.map(wp => (wp.id === waypointId ? finished : wp));
+    waypointsRef.current = newWaypoints;
 
     setUpdatedRoute(prev => ({
       ...prev,
       waypoints: prev.waypoints.map(wp => (wp.id === waypointId ? { ...wp, isCompleted: true, actualArrival } : wp)),
     }));
     setCompletedWaypointIds(prev => (prev.includes(waypointId) ? prev : [...prev, waypointId]));
+    if (kind === 'skipped') setSkippedWaypointIds(prev => [...prev, waypointId]);
+    // The next leg is requested by the effect above on the next render.
+    setLeg(null);
+    setIsOffRouteDebounced(false);
+    offRouteConsecutiveRef.current = 0;
+    offRouteSinceRef.current = null;
 
-    onWaypointComplete?.(completedWaypoint, newWaypoints);
+    onWaypointComplete?.(finished, newWaypoints);
 
-    // Announce completion
-    if (voiceEnabled && lastAnnouncedWaypointRef.current !== waypointId) {
-      voiceService.speak(announceWaypointArrival(waypoint.name), 'high').catch(() => {
-        // Ignore voice errors
-      });
-      lastAnnouncedWaypointRef.current = waypointId;
+    const number = newWaypoints.findIndex(wp => wp.id === waypointId) + 1;
+    if (voiceEnabledRef.current) {
+      speak(kind === 'done' ? announceWaypointArrival(waypoint.name) : `Skipped ${stopDisplayName(waypoint, number)}`);
     }
 
-    // Check if this completion was the last outstanding waypoint
-    const allCompleted = newWaypoints.every(wp => wp.isCompleted);
-    if (allCompleted) {
+    if (newWaypoints.every(wp => wp.isCompleted)) {
       setIsNavigating(false);
-      if (voiceEnabled) {
-        voiceService.speak(announceRouteComplete(), 'high').catch(() => {
-          // Ignore voice errors
-        });
-      }
-      // Pass the final route WITH this last waypoint's completion — reading
-      // `updatedRoute` from this closure would miss it, since the setState
-      // above hasn't been applied yet.
-      onRouteComplete?.(rerouteCount, { ...updatedRoute, waypoints: newWaypoints });
+      if (voiceEnabledRef.current) speak(announceRouteComplete());
+      onRouteComplete?.(rerouteCount, { ...updatedRouteRef.current, waypoints: newWaypoints });
     }
-  }, [updatedRoute, onWaypointComplete, onRouteComplete, voiceEnabled, rerouteCount]);
+  }, [onWaypointComplete, onRouteComplete, rerouteCount]);
 
-  // Skip to next waypoint manually (complete current without proximity check)
+  const completeWaypoint = useCallback((waypointId: string) => finishWaypoint(waypointId, 'done'), [finishWaypoint]);
+  const skipWaypoint = useCallback((waypointId: string) => finishWaypoint(waypointId, 'skipped'), [finishWaypoint]);
+
+  /** Skip the current stop. */
   const skipToNextWaypoint = useCallback(() => {
-    const nextWaypoint = findNextWaypoint(updatedRoute.waypoints);
-    if (nextWaypoint) {
-      completeWaypoint(nextWaypoint.id);
-    }
-  }, [updatedRoute.waypoints, completeWaypoint]);
+    const next = findNextWaypoint(waypointsRef.current);
+    if (next) skipWaypoint(next.id);
+  }, [skipWaypoint]);
 
-  const onReroutedRef = useRef(onRerouted);
-  useEffect(() => {
-    onReroutedRef.current = onRerouted;
-  }, [onRerouted]);
+  /** Reroute to the CURRENT stop only, from the truck's position and heading. */
+  const reroute = useCallback(() => {
+    if (!position || !currentStop || legInFlightRef.current) return;
+    lastRerouteAtRef.current = Date.now();
+    void requestLeg(currentStop, { coordinates: position.coordinates, heading: position.heading }, 'reroute');
+  }, [position, currentStop, requestLeg]);
 
-  // Reroute when off course
-  const reroute = useCallback(async () => {
-    if (!position || !navigationState.nextWaypoint || isRerouting) return;
-
-    setIsRerouting(true);
-
-    try {
-      // Announce rerouting
-      if (voiceEnabled) {
-        voiceService.speak(announceOffRoute(), 'high').catch(() => {
-          // Ignore voice errors
-        });
-      }
-
-      // Get remaining waypoints (not completed)
-      const remainingWaypoints = updatedRoute.waypoints.filter(wp => !wp.isCompleted);
-      const coordinates = [
-        position.coordinates,
-        ...remainingWaypoints.map(wp => wp.coordinates),
-      ];
-
-      // Get new route from current position to remaining waypoints
-      const newDirections = await getDirections(coordinates);
-
-      // Recalculate ETAs for remaining waypoints based on current time. The
-      // index must be into the FULL waypoints array (what calculateRealTimeETAs
-      // indexes into), not into `remainingWaypoints` — indexing the filtered
-      // list into the full one always pointed at the wrong waypoint.
-      const firstRemaining = remainingWaypoints[0];
-      const currentWaypointIndex = firstRemaining
-        ? updatedRoute.waypoints.findIndex(wp => wp.id === firstRemaining.id)
-        : updatedRoute.waypoints.length;
-      const updatedWaypointsWithETAs = calculateRealTimeETAs(
-        {
-          ...updatedRoute,
-          geometry: newDirections.geometry,
-          navigationSteps: newDirections.steps,
-        },
-        currentWaypointIndex,
-        new Date(),
-        smoothedSpeedRef.current ?? undefined
-      );
-
-      // Update route with new geometry, steps, and ETAs
-      setUpdatedRoute(prev => ({
-        ...prev,
-        geometry: newDirections.geometry,
-        navigationSteps: newDirections.steps,
-        distance: newDirections.distance,
-        estimatedDuration: newDirections.duration,
-        waypoints: updatedWaypointsWithETAs,
-      }));
-
-      // New geometry means new steps/along-route distances — reset the
-      // monotonic progress ref and per-step voice de-dup so the rerouted
-      // instructions match and are announced.
-      lastAlongRouteDistanceRef.current = null;
-      announcedApproachStepsRef.current.clear();
-      announcedImminentStepsRef.current.clear();
-
-      // Increment reroute count and log event
-      setRerouteCount(prev => prev + 1);
-
-      onReroutedRef.current?.({
-        geometry: newDirections.geometry,
-        navigationSteps: newDirections.steps,
-        distance: newDirections.distance,
-        estimatedDuration: newDirections.duration,
-        nextWaypointName: navigationState.nextWaypoint?.name,
-      });
-
-      setIsRerouting(false);
-    } catch (error) {
-      console.error('Rerouting failed:', error);
-      setIsRerouting(false);
-    }
-  }, [position, navigationState.nextWaypoint, updatedRoute, voiceEnabled, isRerouting]);
-
-  // Off-route debounce + rate-limited auto-reroute. Runs once per GPS tick
-  // (whenever the per-tick projection changes). A route is only considered
-  // off-route after ~8s continuously off, or 3 consecutive fixes >60m off —
-  // GPS jitter near the route line otherwise flickers the banner. It clears
-  // as soon as a fix comes back within 40m (hysteresis band between 40–60m is
-  // left alone in either direction to avoid flapping at the boundary).
+  // Off-route debounce against the current leg, and a quiet automatic reroute
+  // once confirmed (no prompt), at most once per MIN_MS_BETWEEN_REROUTES.
   useEffect(() => {
     if (!isNavigating || !match) return;
 
-    const rawOffRoute = match.projection.offRouteDistance;
+    const offBy = match.projection.offRouteDistance;
     const now = Date.now();
 
-    if (rawOffRoute <= OFF_ROUTE_CLEAR_METERS) {
+    if (offBy <= OFF_ROUTE_CLEAR_METERS) {
       offRouteConsecutiveRef.current = 0;
       offRouteSinceRef.current = null;
-      offRouteConfirmedAtRef.current = null;
       if (isOffRouteDebounced) {
         // Syncing debounced off-route state to GPS ticks, which aren't React state.
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setIsOffRouteDebounced(false);
-        setOffRouteBannerDismissed(false); // auto-reset dismissal once back on route
       }
       return;
     }
 
-    if (rawOffRoute > OFF_ROUTE_ENTER_METERS) {
-      if (offRouteConsecutiveRef.current === 0) {
-        offRouteSinceRef.current = now;
-      }
+    if (offBy > OFF_ROUTE_ENTER_METERS) {
+      if (offRouteConsecutiveRef.current === 0) offRouteSinceRef.current = now;
       offRouteConsecutiveRef.current += 1;
     }
     // Between the clear and enter thresholds: leave counters as-is (hysteresis).
 
-    const elapsedSinceEntered = offRouteSinceRef.current !== null ? now - offRouteSinceRef.current : 0;
+    const elapsed = offRouteSinceRef.current !== null ? now - offRouteSinceRef.current : 0;
     const shouldBeOffRoute =
-      offRouteConsecutiveRef.current >= OFF_ROUTE_CONSECUTIVE_FIXES || elapsedSinceEntered >= OFF_ROUTE_DEBOUNCE_MS;
+      offRouteConsecutiveRef.current >= OFF_ROUTE_CONSECUTIVE_FIXES || elapsed >= OFF_ROUTE_DEBOUNCE_MS;
 
-    if (shouldBeOffRoute && !isOffRouteDebounced) {
-      setIsOffRouteDebounced(true);
-      offRouteConfirmedAtRef.current = now;
-    }
+    if (shouldBeOffRoute && !isOffRouteDebounced) setIsOffRouteDebounced(true);
 
-    // Auto-reroute after being confirmed off-route for ~15s, unless the
-    // driver dismissed the banner, rate-limited to one reroute per 30s.
     if (
       shouldBeOffRoute &&
-      !offRouteBannerDismissed &&
       !isRerouting &&
-      offRouteConfirmedAtRef.current !== null &&
-      now - offRouteConfirmedAtRef.current >= AUTO_REROUTE_AFTER_MS &&
+      !legInFlightRef.current &&
       now - lastRerouteAtRef.current >= MIN_MS_BETWEEN_REROUTES
     ) {
-      lastRerouteAtRef.current = now;
       reroute();
     }
-  }, [match, isNavigating, isOffRouteDebounced, offRouteBannerDismissed, isRerouting, reroute]);
+  }, [match, isNavigating, isOffRouteDebounced, isRerouting, reroute]);
 
-  // Voice announcements + waypoint auto-completion.
+  // Voice cues for the current leg's turns, and automatic arrival.
   useEffect(() => {
-    if (!isNavigating || !position || !updatedRoute.navigationSteps) {
-      return;
-    }
+    if (!isNavigating || !position) return;
 
-    const { currentStepIndex, distanceToNextManeuver, currentInstruction, nextWaypoint } = navigationState;
-    const userLocation = position.coordinates;
+    const { currentStepIndex, distanceToNextManeuver, currentInstruction, instructionKind, nextWaypoint } = navigationState;
 
-    // Voice announcements based on distance to the maneuver. Each step gets at
-    // most two spoken cues: one "approach" ("In 200 metres, turn right") the
-    // first time we're within range, and one "now" within ~40m. The old code
-    // re-queued the approach cue on every GPS tick inside a 150–200m band, so
-    // instructions stacked up and kept playing after the turn.
-    if (voiceEnabled && currentInstruction) {
-      if (
-        distanceToNextManeuver <= 40 &&
-        !announcedImminentStepsRef.current.has(currentStepIndex)
-      ) {
-        voiceService
-          .speak(formatInstructionForVoice(currentInstruction, distanceToNextManeuver), 'high')
-          .catch(() => {
-            // Ignore voice errors (e.g., interrupted)
-          });
+    if (voiceEnabled && activeLeg && instructionKind === 'step' && currentInstruction) {
+      if (distanceToNextManeuver <= 40 && !announcedImminentStepsRef.current.has(currentStepIndex)) {
+        speak(formatInstructionForVoice(currentInstruction, distanceToNextManeuver), 'high');
         announcedImminentStepsRef.current.add(currentStepIndex);
-        // Suppress a late approach cue for a step we're already on top of.
         announcedApproachStepsRef.current.add(currentStepIndex);
       } else if (
         distanceToNextManeuver <= 250 &&
         distanceToNextManeuver > 40 &&
         !announcedApproachStepsRef.current.has(currentStepIndex)
       ) {
-        voiceService
-          .speak(formatInstructionForVoice(currentInstruction, distanceToNextManeuver), 'low')
-          .catch(() => {
-            // Ignore voice errors (e.g., interrupted)
-          });
+        speak(formatInstructionForVoice(currentInstruction, distanceToNextManeuver), 'low');
         announcedApproachStepsRef.current.add(currentStepIndex);
       }
     }
 
-    // Auto-complete waypoint when near
-    // Queue waypoint for completion if not already completed or queued
-    if (nextWaypoint && isNearWaypoint(userLocation, nextWaypoint, WAYPOINT_ARRIVAL_RADIUS_M)) {
-      if (!completedWaypointIds.includes(nextWaypoint.id) &&
-          !waypointCompletionQueueRef.current.has(nextWaypoint.id)) {
-        waypointCompletionQueueRef.current.add(nextWaypoint.id);
-        // Use queueMicrotask to defer state update to next microtask queue
-        queueMicrotask(() => {
-          completeWaypoint(nextWaypoint.id);
-          waypointCompletionQueueRef.current.delete(nextWaypoint.id);
-        });
-      }
+    // Arrival: within ARRIVAL_RADIUS_M of the current stop marks it done once.
+    if (
+      nextWaypoint &&
+      !finishedIdsRef.current.has(nextWaypoint.id) &&
+      isNearWaypoint(position.coordinates, nextWaypoint, ARRIVAL_RADIUS_M)
+    ) {
+      const id = nextWaypoint.id;
+      queueMicrotask(() => completeWaypoint(id));
     }
-  }, [isNavigating, position, updatedRoute, voiceEnabled, navigationState, completedWaypointIds, completeWaypoint]);
+  }, [isNavigating, position, voiceEnabled, navigationState, activeLeg, completeWaypoint]);
 
-  // Periodically update ETAs during navigation (every 30 seconds). Reads the
-  // latest route/speed from refs rather than depending on them directly, so
-  // the interval itself is created once per navigation session instead of
-  // being torn down and recreated on every GPS tick (which meant it never
-  // actually got 30s to fire before).
+  // Refresh ETAs every 30 seconds. Keeps completion flags from the latest
+  // state so a stop finished meanwhile isn't overwritten.
   useEffect(() => {
-    if (!isNavigating) {
-      return;
-    }
+    if (!isNavigating) return;
 
     const updateETAs = () => {
       const currentRoute = updatedRouteRef.current;
       if (!currentRoute.navigationSteps || currentRoute.navigationSteps.length === 0) return;
-
-      const nextWaypoint = findNextWaypoint(currentRoute.waypoints);
-      if (!nextWaypoint) return;
-
-      const currentWaypointIndex = currentRoute.waypoints.findIndex(wp => wp.id === nextWaypoint.id);
-
-      const updatedWaypointsWithETAs = calculateRealTimeETAs(
-        currentRoute,
-        currentWaypointIndex,
-        new Date(),
-        smoothedSpeedRef.current ?? undefined
-      );
-
+      const next = findNextWaypoint(currentRoute.waypoints);
+      if (!next) return;
+      const index = currentRoute.waypoints.findIndex(wp => wp.id === next.id);
+      const withETAs = calculateRealTimeETAs(currentRoute, index, new Date(), smoothedSpeedRef.current ?? undefined);
       setUpdatedRoute(prev => ({
         ...prev,
-        waypoints: updatedWaypointsWithETAs,
+        waypoints: prev.waypoints.map(wp => {
+          const fresh = withETAs.find(w => w.id === wp.id);
+          return fresh && !wp.isCompleted ? { ...wp, estimatedArrival: fresh.estimatedArrival } : wp;
+        }),
       }));
     };
 
     const intervalId = setInterval(updateETAs, 30000);
-
-    return () => {
-      clearInterval(intervalId);
-    };
+    return () => clearInterval(intervalId);
   }, [isNavigating]);
 
   return {
@@ -640,11 +617,13 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     locationError,
     permission,
     updatedRoute,
+    /** The current leg (driver to current stop), or null while it loads. */
+    leg: activeLeg,
     startNavigation,
     stopNavigation,
     completeWaypoint,
+    skipWaypoint,
     skipToNextWaypoint,
     reroute,
-    dismissOffRouteBanner,
   };
 }
