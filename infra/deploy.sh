@@ -147,6 +147,8 @@ fi
 #   • the custom-domain binding + its certificate — otherwise the hostname is
 #     unbound and the origin stops answering TLS for it (Cloudflare 525; this
 #     is exactly what took santa.stationkit.com.au down on 2026-09-02).
+#   • min/max replicas — set at runtime by scale-season.sh; otherwise the PUT
+#     reverts the December warm replica (or the off-season scale-to-zero).
 # Seeded env vars are handled separately by seed-secrets.sh, which CI re-runs
 # after every deploy. Explicit --image / --registry-* args still win.
 
@@ -163,6 +165,8 @@ DISCOVER_APP="santarun-app-${RESOLVED_SUFFIX}"
 DISCOVERED_IMAGE=""
 DISCOVERED_DOMAIN=""
 DISCOVERED_CERT_ID=""
+DISCOVERED_MIN_REPLICAS=""
+DISCOVERED_MAX_REPLICAS=""
 
 if [[ -n "$RESOLVED_SUFFIX" ]] && az containerapp show -g "$DISCOVER_RG" -n "$DISCOVER_APP" &>/dev/null; then
   echo "🔎 Reading live state from '$DISCOVER_APP' to preserve it across the deploy..."
@@ -185,6 +189,28 @@ if [[ -n "$RESOLVED_SUFFIX" ]] && az containerapp show -g "$DISCOVER_RG" -n "$DI
     echo "   ⚠️  custom domain '$DISCOVERED_DOMAIN' is bound without a certificate — not preserved."
     DISCOVERED_DOMAIN=""
   fi
+
+  # Replica bounds: scale-season.sh flips minReplicas with `az containerapp
+  # update` (no redeploy), so the live value is the source of truth. Without
+  # this, a deploy outside the December freeze would reset it to whatever the
+  # Bicep/bicepparam says. Only values inside the template's allowed range
+  # (min 0–1, max 1) are carried; anything else falls back with a warning.
+  LIVE_MIN=$(az containerapp show -g "$DISCOVER_RG" -n "$DISCOVER_APP" \
+    --query "properties.template.scale.minReplicas" -o tsv 2>/dev/null || true)
+  LIVE_MAX=$(az containerapp show -g "$DISCOVER_RG" -n "$DISCOVER_APP" \
+    --query "properties.template.scale.maxReplicas" -o tsv 2>/dev/null || true)
+  if [[ "$LIVE_MIN" =~ ^[01]$ ]]; then
+    DISCOVERED_MIN_REPLICAS="$LIVE_MIN"
+    echo "   minReplicas  : $DISCOVERED_MIN_REPLICAS"
+  elif [[ -n "$LIVE_MIN" ]]; then
+    echo "   ⚠️  live minReplicas '$LIVE_MIN' is outside the template range (0–1) — using the Bicep value."
+  fi
+  if [[ "$LIVE_MAX" == "1" ]]; then
+    DISCOVERED_MAX_REPLICAS="$LIVE_MAX"
+    echo "   maxReplicas  : $DISCOVERED_MAX_REPLICAS"
+  elif [[ -n "$LIVE_MAX" ]]; then
+    echo "   ⚠️  live maxReplicas '$LIVE_MAX' is outside the template range (1) — using the Bicep value."
+  fi
   echo ""
 fi
 
@@ -203,6 +229,11 @@ EFFECTIVE_IMAGE="${CONTAINER_IMAGE:-$DISCOVERED_IMAGE}"
 [[ -n "$REGISTRY_SERVER" ]] && EXTRA_PARAM_ARGS+=("registryServer=$REGISTRY_SERVER")
 [[ -n "$REGISTRY_USERNAME" ]] && EXTRA_PARAM_ARGS+=("registryUsername=$REGISTRY_USERNAME")
 [[ -n "${REGISTRY_PASSWORD:-}" ]] && EXTRA_PARAM_ARGS+=("registryPassword=$REGISTRY_PASSWORD")
+
+# Live replica bounds win over the bicepparam/Bicep defaults (which only apply
+# to a first-ever deploy), so the season/off-season state survives a deploy.
+[[ -n "$DISCOVERED_MIN_REPLICAS" ]] && EXTRA_PARAM_ARGS+=("minReplicas=$DISCOVERED_MIN_REPLICAS")
+[[ -n "$DISCOVERED_MAX_REPLICAS" ]] && EXTRA_PARAM_ARGS+=("maxReplicas=$DISCOVERED_MAX_REPLICAS")
 
 # Re-assert the discovered custom-domain binding unless the param file already
 # pins one (a non-empty customDomainName there takes precedence).

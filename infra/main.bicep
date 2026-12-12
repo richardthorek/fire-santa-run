@@ -46,6 +46,11 @@ param ciamDirectoryName string = ''
 @maxValue(1)
 param minReplicas int = 0
 
+@description('Container Apps maximum replica count. Capped at 1 by the in-process realtime hub (see modules/containerapps.bicep). Exposed so deploy.sh can carry the live value through.')
+@minValue(1)
+@maxValue(1)
+param maxReplicas int = 1
+
 @description('vCPU for the single replica. Default matches the original smallest Consumption allocation. Override for a registration-informed vertical bump around a cluster of known scheduled runs — see infra/modules/containerapps.bicep for the valid vCPU:memory pairing note.')
 param containerCpu string = '0.25'
 
@@ -127,6 +132,7 @@ module containerApps 'modules/containerapps.bicep' = {
     logAnalyticsSharedKey: monitoring.outputs.workspaceSharedKey
     appInsightsConnectionString: monitoring.outputs.connectionString
     minReplicas: minReplicas
+    maxReplicas: maxReplicas
     containerCpu: containerCpu
     containerMemory: containerMemory
     containerImage: containerImage
