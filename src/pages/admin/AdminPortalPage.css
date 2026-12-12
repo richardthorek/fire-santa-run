@@ -34,7 +34,6 @@
 
 .ap__whoami {
   font-size: 0.85rem;
-  opacity: 0.9;
 }
 
 .ap__tabs {
@@ -183,7 +182,11 @@
 .ap__pill--approved { background: var(--surface-success, #e3f4e5); color: var(--text-success-strong, #1b5e20); }
 .ap__pill--blocked,
 .ap__pill--removed { background: var(--surface-error, #fde7e7); color: var(--text-error-strong, #b3261e); }
-.ap__pill--pending { background: var(--surface-warning, #fff3e0); color: var(--text-warning-strong, #8a4b00); }
+.ap__pill--pending {
+  background: var(--surface-warning, #fff3e0);
+  /* --text-warning-strong is 4.27:1 on --surface-warning; darken for small bold text */
+  color: color-mix(in srgb, var(--text-warning-strong, #8a4b00) 80%, black);
+}
 
 .ap__btn {
   appearance: none;
@@ -198,7 +201,7 @@
   cursor: pointer;
 }
 
-.ap__btn:hover { background: var(--neutral-50); }
+.ap__btn:hover { background: var(--bg-secondary, var(--neutral-50)); }
 .ap__btn + .ap__btn { margin-left: 0.4rem; }
 .ap__btn--danger { color: var(--santa-red); border-color: var(--santa-red-light, #f3b6b6); }
 .ap__btn--primary { background: var(--santa-red); border-color: var(--santa-red); color: var(--snow); }
@@ -234,7 +237,7 @@
 .ap__flag-meta { font-size: 0.8rem; color: var(--text-secondary, var(--slate-500)); margin-top: 0.25rem; }
 .ap__flag-value {
   font-family: var(--font-mono, monospace);
-  background: var(--neutral-100);
+  background: var(--bg-secondary, var(--neutral-100));
   padding: 0.15rem 0.4rem;
   border-radius: 4px;
   word-break: break-word;

@@ -5,7 +5,7 @@ import { useRoutes, useRouteEditor } from '../hooks';
 import { useTemplates } from '../hooks/useTemplates';
 import { useEditingPresence } from '../hooks/useEditingPresence';
 import { MapView, WaypointList, AddressSearch, ShareModal, EntitlementGate } from '../components';
-import { createNewRoute, generateShareableLink, canPublishRoute, getPublishBlockReason, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS } from '../utils/routeHelpers';
+import { createNewRoute, generateShareableLink, canPublishRoute, getPublishBlockReason, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS, retimeWaypointsToStart } from '../utils/routeHelpers';
 import { reverseGeocode, getDirections, type GeocodingResult } from '../utils/mapbox';
 import { formatDistance, formatDuration } from '../utils/mapbox';
 import { BREAKPOINTS, COLORS, Z_INDEX, MAP_LAYOUT } from '../utils/constants';
@@ -299,13 +299,14 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         }
       }
 
-      const routeToSave: Route = {
+      // Keep stop times on the route's current start time (see retimeWaypointsToStart).
+      const routeToSave: Route = retimeWaypointsToStart({
         ...route,
         ...plannedPath,
         status: shouldPublish ? 'published' : route.status,
         publishedAt: shouldPublish && !route.publishedAt ? new Date().toISOString() : route.publishedAt,
         shareableLink: shouldPublish ? generateShareableLink(route.id) : route.shareableLink,
-      };
+      });
 
       await saveRoute(routeToSave);
       markSaved();
@@ -464,7 +465,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   padding: '0.5rem 1rem',
                   border: 'none',
                   borderRadius: '8px',
-                  background: 'linear-gradient(135deg, #29B6F6 0%, #0288D1 100%)',
+                  background: `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`,
                   color: 'white',
                   cursor: 'pointer',
                   fontWeight: 600,
@@ -533,7 +534,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                 padding: '0.5rem 1rem',
                 border: 'none',
                 borderRadius: '8px',
-                backgroundColor: canPublishRoute(route) ? COLORS.christmasGreen : COLORS.neutral300,
+                backgroundColor: canPublishRoute(route) ? COLORS.christmasGreenText : COLORS.neutral300,
                 color: canPublishRoute(route) ? 'white' : '#757575',
                 cursor: isSaving || !canPublishRoute(route) ? 'not-allowed' : 'pointer',
                 fontWeight: 600,
@@ -555,7 +556,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           transform: 'translateX(-50%)',
           padding: '1rem 1.5rem',
           backgroundColor: '#ffebee',
-          color: '#d32f2f',
+          color: COLORS.fireRedDark,
           borderRadius: '12px',
           boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
           zIndex: 1001,
@@ -575,7 +576,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
             right: '1rem',
             padding: '0.6rem 1rem',
             backgroundColor: 'rgba(255, 249, 230, 0.95)',
-            color: '#B26A00',
+            color: COLORS.summerGoldText,
             border: '1px solid var(--summer-gold)',
             borderRadius: '12px',
             boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
@@ -600,7 +601,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           transform: 'translateX(-50%)',
           padding: '1rem 1.5rem',
           backgroundColor: '#ffebee',
-          color: '#d32f2f',
+          color: COLORS.fireRedDark,
           borderRadius: '12px',
           boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)',
           zIndex: Z_INDEX.errorMessage,
@@ -677,7 +678,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
             </label>
           </div>
           {route.date && isDateInPast(route.date) && (
-            <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#B26A00' }}>
+            <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: COLORS.summerGoldText }}>
               This date has passed. Choose a current or future date.
             </p>
           )}
@@ -815,7 +816,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   }}
                 />
                 {isDateInPast(route.date) && (
-                  <p style={{ margin: '0.375rem 0 0 0', fontSize: '0.75rem', color: '#B26A00' }}>
+                  <p style={{ margin: '0.375rem 0 0 0', fontSize: '0.75rem', color: COLORS.summerGoldText }}>
                     ⚠️ This date has passed — you can save as a draft, but you'll need a current or future date to publish.
                   </p>
                 )}
@@ -862,7 +863,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
             proximity={route.waypoints.length > 0 ? route.waypoints[route.waypoints.length - 1].coordinates : undefined}
             placeholder="Search for an address..."
           />
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.875rem', color: '#9e9e9e' }}>
+          <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.875rem', color: '#616161' }}>
             Or click on the map to add a waypoint
           </p>
         </div>
@@ -945,8 +946,8 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   padding: '0.875rem 1.5rem',
                   background: isOptimizing
                     ? 'linear-gradient(135deg, #9e9e9e 0%, #757575 100%)'
-                    : 'linear-gradient(135deg, #FFA726 0%, #E65100 100%)',
-                  color: 'white',
+                    : 'linear-gradient(135deg, #FFA726 0%, #F57C00 100%)',
+                  color: isOptimizing ? 'white' : COLORS.summerGoldInk,
                   border: 'none',
                   borderRadius: '12px',
                   fontWeight: 600,
@@ -974,7 +975,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                 flexDirection: 'column',
                 gap: '0.75rem',
               }}>
-                <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#E65100', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#BF360C', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   ✨ Route Order Optimisation
                 </div>
 
@@ -995,7 +996,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                         )}
                       </>
                     ) : (
-                      <div style={{ color: '#9e9e9e', fontStyle: 'italic' }}>Not yet planned</div>
+                      <div style={{ color: '#757575', fontStyle: 'italic' }}>Not yet planned</div>
                     )}
                   </div>
 
@@ -1043,7 +1044,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                           borderRadius: '999px',
                           backgroundColor: idx === 0 || idx === optimizationComparison.optimizedWaypoints.length - 1
                             ? '#D32F2F' : '#FFA726',
-                          color: 'white',
+                          color: idx === 0 || idx === optimizationComparison.optimizedWaypoints.length - 1 ? 'white' : COLORS.summerGoldInk,
                           fontSize: '0.75rem',
                           fontWeight: 600,
                           whiteSpace: 'nowrap',
@@ -1079,7 +1080,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                       padding: '0.625rem',
                       border: 'none',
                       borderRadius: '8px',
-                      background: 'linear-gradient(135deg, #43A047 0%, #2e7d32 100%)',
+                      background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
                       color: 'white',
                       cursor: 'pointer',
                       fontWeight: 600,
@@ -1173,7 +1174,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   boxSizing: 'border-box',
                 }}
               />
-              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.75rem', color: '#9e9e9e' }}>
+              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.75rem', color: '#616161' }}>
                 Average speed for Santa's slow-moving route (default: {DEFAULT_NAVIGATION_SETTINGS.walkingSpeedKmh} km/h)
               </p>
             </div>
@@ -1203,7 +1204,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   boxSizing: 'border-box',
                 }}
               />
-              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.75rem', color: '#9e9e9e' }}>
+              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.75rem', color: '#616161' }}>
                 Time spent at each waypoint (default: {DEFAULT_NAVIGATION_SETTINGS.stopDurationMinutes} min)
               </p>
             </div>
@@ -1233,7 +1234,7 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   boxSizing: 'border-box',
                 }}
               />
-              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.75rem', color: '#9e9e9e' }}>
+              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.75rem', color: '#616161' }}>
                 Speed for high-speed road segments (≥60 km/h, default: {DEFAULT_NAVIGATION_SETTINGS.transitSpeedKmh} km/h)
               </p>
             </div>

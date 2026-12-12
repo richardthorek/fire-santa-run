@@ -109,7 +109,7 @@ export function RouteComments({ route, currentUser, onSave }: RouteCommentsProps
                   {comment.waypointId && (
                     <span style={{
                       marginLeft: '0.5rem', fontWeight: 600, fontSize: '0.7rem',
-                      background: COLORS.sandLight, color: '#B26A00',
+                      background: COLORS.sandLight, color: COLORS.summerGoldText,
                       padding: '0.1rem 0.5rem', borderRadius: '999px',
                     }}>
                       📍 {waypointName(comment.waypointId)}
@@ -178,7 +178,7 @@ export function RouteComments({ route, currentUser, onSave }: RouteCommentsProps
               style={{
                 padding: '0.5rem 1rem', minHeight: '44px',
                 background: text.trim()
-                  ? `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`
+                  ? `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`
                   : COLORS.neutral200,
                 color: text.trim() ? 'white' : COLORS.neutral700,
                 border: 'none', borderRadius: '8px', fontWeight: 600,

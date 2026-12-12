@@ -130,7 +130,7 @@ export function SyncStatusBanner() {
         role="status"
         aria-live="polite"
         aria-label={`${plural(pendingCount, 'change')} queued for sync`}
-        style={bannerStyle('#E65100', '#FFF3E0', '#E65100')}
+        style={bannerStyle('#BF360C', '#FFF3E0', '#E65100')}
       >
         <span role="img" aria-hidden="true">📋</span>
         <span>

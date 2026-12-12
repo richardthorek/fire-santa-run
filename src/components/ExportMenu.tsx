@@ -122,7 +122,7 @@ export function ExportMenu({ route, routes, brigade, onClose }: ExportMenuProps)
               style={{
                 display: 'flex', alignItems: 'center', gap: '0.75rem',
                 padding: '0.875rem 1rem', textAlign: 'left',
-                background: `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`,
+                background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
                 color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer',
               }}
             >

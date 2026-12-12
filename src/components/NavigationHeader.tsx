@@ -32,7 +32,8 @@ export function NavigationHeader({
         left: FLOATING_PANEL.spacing.edge,
         right: FLOATING_PANEL.spacing.edge,
         zIndex: Z_INDEX.floatingPanel,
-        backgroundColor: isOffRoute ? 'rgba(255, 112, 67, 0.95)' : 'rgba(211, 47, 47, 0.95)',
+        // Off-route: deep orange so white text stays AA (#FF7043 was 2.7:1)
+        backgroundColor: isOffRoute ? 'rgba(191, 54, 12, 0.95)' : 'rgba(211, 47, 47, 0.95)',
         backdropFilter: FLOATING_PANEL.backdrop.blur,
         color: 'white',
         padding: FLOATING_PANEL.spacing.edge,

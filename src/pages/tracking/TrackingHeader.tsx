@@ -75,7 +75,7 @@ export function TrackingHeader({
             style={{
               padding: '0.25rem 0.6rem',
               backgroundColor: 'var(--summer-gold)',
-              color: 'var(--neutral-900)',
+              color: 'var(--summer-gold-ink)',
               borderRadius: '999px',
               fontSize: '0.75rem',
               fontWeight: 800,
@@ -122,7 +122,9 @@ export function TrackingHeader({
           style={{
             padding: '0.625rem 1.25rem',
             backgroundColor: 'white',
-            color: 'var(--santa-red)',
+            // Fixed pair: this button is always white, and the dark theme's brighter
+            // --santa-red only reaches 3.9:1 on white. #D8232A is the light brand red (5:1).
+            color: '#D8232A',
             border: 'none',
             borderRadius: 'var(--border-radius-sm)',
             fontSize: '0.875rem',

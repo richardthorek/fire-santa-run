@@ -83,7 +83,7 @@ export function TrackingNotifyCard({
                 border: 'none',
                 borderRadius: 'var(--border-radius-xs)',
                 background: 'linear-gradient(135deg, var(--summer-gold), var(--summer-gold-dark, #F57C00))',
-                color: 'var(--neutral-900)',
+                color: 'var(--summer-gold-ink)',
                 cursor: notifyState === 'busy' ? 'wait' : 'pointer',
                 fontWeight: 700,
                 fontSize: '0.9rem',
@@ -95,7 +95,7 @@ export function TrackingNotifyCard({
             </button>
           )}
           {notifyError && (
-            <p role="alert" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--fire-red)', fontWeight: 600 }}>
+            <p role="alert" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--santa-red-text, var(--fire-red))', fontWeight: 600 }}>
               {notifyError}
             </p>
           )}

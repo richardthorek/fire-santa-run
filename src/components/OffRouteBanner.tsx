@@ -32,7 +32,7 @@ export function OffRouteBanner({
         left: '1rem',
         right: '1rem',
         zIndex: Z_INDEX.errorMessage,
-        backgroundColor: 'rgba(255, 112, 67, 0.97)',
+        backgroundColor: 'rgba(191, 54, 12, 0.97)', // deep orange: white text 5.6:1 (was #FF7043, 2.7:1)
         backdropFilter: 'blur(10px)',
         color: 'white',
         padding: '0.875rem 1rem',

@@ -109,7 +109,7 @@ function SortableItem({ waypoint, previous, index, onEdit, onDelete, editable, s
             style={{
               cursor: isDragging ? 'grabbing' : 'grab',
               padding: '0.4rem 0.25rem',
-              color: '#9e9e9e',
+              color: '#757575',
               display: 'flex',
               alignItems: 'center',
               flexShrink: 0,
@@ -126,7 +126,7 @@ function SortableItem({ waypoint, previous, index, onEdit, onDelete, editable, s
             width: '24px',
             height: '24px',
             borderRadius: '50%',
-            backgroundColor: waypoint.isCompleted ? '#43A047' : '#D32F2F',
+            backgroundColor: waypoint.isCompleted ? '#2E7D32' : '#D32F2F',
             color: 'white',
             display: 'flex',
             alignItems: 'center',
@@ -170,7 +170,7 @@ function SortableItem({ waypoint, previous, index, onEdit, onDelete, editable, s
             <div
               style={{
                 fontSize: '0.75rem',
-                color: '#9e9e9e',
+                color: '#757575',
                 fontStyle: 'italic',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -271,7 +271,7 @@ export function WaypointList({
       <div className={className} style={{
         padding: '2rem',
         textAlign: 'center',
-        color: '#9e9e9e',
+        color: '#757575',
         border: '2px dashed #e0e0e0',
         borderRadius: '8px',
       }}>

@@ -432,7 +432,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   right: 0,
                   padding: '0.625rem 1rem',
                   background: 'var(--surface-raised)',
-                  color: 'var(--santa-red)',
+                  color: 'var(--santa-red-text, var(--santa-red))',
                   border: '2px solid var(--santa-red)',
                   borderRadius: '999px',
                   fontWeight: 700,
@@ -481,7 +481,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                 <h2 style={{
                   fontFamily: 'var(--font-heading)',
                   fontWeight: 'bold',
-                  color: 'var(--santa-red)',
+                  color: 'var(--santa-red-text, var(--santa-red))',
                   margin: 0,
                   fontSize: '1.05rem',
                   display: 'flex',
@@ -491,7 +491,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   🎁 Progress
                 </h2>
                 <span style={{
-                  color: 'var(--neutral-700)',
+                  color: 'var(--text-secondary, var(--neutral-700))',
                   fontWeight: 600,
                   fontSize: '0.85rem',
                   marginLeft: 'auto',
@@ -536,7 +536,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                 style={{
                   width: '100%',
                   height: '10px',
-                  backgroundColor: 'var(--neutral-200)',
+                  backgroundColor: 'var(--border-color, var(--neutral-200))',
                   borderRadius: 'var(--border-radius-xs)',
                   overflow: 'hidden',
                   boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.1)',
@@ -638,7 +638,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
               >
                 <strong>This is a simulated demo run.</strong> Everything works exactly
                 like this on the night — your community follows the real truck live.{' '}
-                <Link to="/" style={{ color: 'var(--fire-red)', fontWeight: 700 }}>
+                <Link to="/" style={{ color: 'var(--santa-red-text, var(--fire-red))', fontWeight: 700 }}>
                   Set it up for your town →
                 </Link>
               </div>
@@ -678,7 +678,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                 borderRadius: 'var(--border-radius-xs)',
                 borderLeft: '4px solid var(--fire-red)',
               }}>
-                <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--fire-red)', fontWeight: 600 }}>
+                <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--santa-red-text, var(--fire-red))', fontWeight: 600 }}>
                   ⚠️ {connectionError}
                 </p>
               </div>
@@ -726,8 +726,8 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
             backdropFilter: 'blur(4px)',
           }}
         >
-          <Link to="/privacy" style={{ color: 'var(--neutral-700)', textDecoration: 'none' }}>Privacy</Link>
-          <Link to="/terms" style={{ color: 'var(--neutral-700)', textDecoration: 'none' }}>Terms</Link>
+          <Link to="/privacy" style={{ color: 'var(--text-secondary, var(--neutral-700))', textDecoration: 'none' }}>Privacy</Link>
+          <Link to="/terms" style={{ color: 'var(--text-secondary, var(--neutral-700))', textDecoration: 'none' }}>Terms</Link>
         </nav>
       )}
 

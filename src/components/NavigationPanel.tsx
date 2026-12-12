@@ -119,7 +119,7 @@ export function NavigationPanel({
               <span
                 aria-label={`${rerouteCount} reroute${rerouteCount === 1 ? '' : 's'} during this run`}
                 title={`${rerouteCount} reroute${rerouteCount === 1 ? '' : 's'} during this run`}
-                style={{ fontSize: '0.75rem', color: '#D84315', fontWeight: 600 }}
+                style={{ fontSize: '0.75rem', color: '#BF360C', fontWeight: 600 }}
               >
                 <span aria-hidden="true">🔄 </span>{rerouteCount} reroute{rerouteCount === 1 ? '' : 's'}
               </span>
@@ -137,7 +137,7 @@ export function NavigationPanel({
               <span
                 aria-label={`${waitingCount} ${waitingCount === 1 ? 'group has' : 'groups have'} shared a waiting spot`}
                 title={`${waitingCount} ${waitingCount === 1 ? 'group has' : 'groups have'} shared where they're waiting`}
-                style={{ fontSize: '0.75rem', color: '#E65100', fontWeight: 700 }}
+                style={{ fontSize: '0.75rem', color: '#BF360C', fontWeight: 700 }}
               >
                 <span aria-hidden="true">📍 </span>{waitingCount} waiting
               </span>
@@ -252,7 +252,7 @@ export function NavigationPanel({
                 borderRadius: '12px',
                 cursor: canCompleteWaypoint ? 'pointer' : 'not-allowed',
                 background: canCompleteWaypoint
-                  ? 'linear-gradient(135deg, #43A047 0%, #66BB6A 100%)'
+                  ? 'linear-gradient(135deg, #2E7D32 0%, #1B5E20 100%)'
                   : '#E0E0E0',
                 color: canCompleteWaypoint ? 'white' : '#9E9E9E',
                 boxShadow: canCompleteWaypoint ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',

@@ -153,7 +153,7 @@ export function LandingPage() {
               >
                 🎅 Find a Santa run near me
               </Link>
-              <p style={{ margin: '0.6rem 0 1.75rem', fontSize: '0.85rem', opacity: 0.95 }}>
+              <p style={{ margin: '0.6rem 0 1.75rem', fontSize: '0.85rem' }}>
                 Free live tracking for everyone — no account, no app.{' '}
                 <Link to="/brigades" style={{ color: 'white', fontWeight: 700, textDecoration: 'underline' }}>
                   Browse all brigades
@@ -201,7 +201,6 @@ export function LandingPage() {
                 fontSize: '0.75rem',
                 marginTop: '1rem',
                 marginBottom: 0,
-                opacity: 0.9,
               }}>
                 New brigades and community groups welcome — use an official organisation email where possible to speed up verification.
               </p>
@@ -309,7 +308,7 @@ export function LandingPage() {
                   top: '0.75rem',
                   right: '0.75rem',
                   background: 'var(--sky-blue)',
-                  color: 'white',
+                  color: 'var(--slate-700)',
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
@@ -323,7 +322,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.1rem',
-                  color: 'var(--sky-blue)',
+                  color: 'var(--text-info-strong)',
                   marginBottom: '0.5rem',
                 }}>
                   QR Codes
@@ -351,7 +350,7 @@ export function LandingPage() {
                   top: '0.75rem',
                   right: '0.75rem',
                   background: 'var(--summer-gold)',
-                  color: 'white',
+                  color: 'var(--summer-gold-ink)',
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
@@ -365,7 +364,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.1rem',
-                  color: 'var(--summer-gold)',
+                  color: 'var(--text-warning-strong)',
                   marginBottom: '0.5rem',
                 }}>
                   Voice Nav
@@ -394,7 +393,7 @@ export function LandingPage() {
                   top: '0.75rem',
                   right: '0.75rem',
                   background: 'var(--gold-accent)',
-                  color: 'white',
+                  color: 'var(--summer-gold-ink)',
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
@@ -408,7 +407,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.1rem',
-                  color: 'var(--gold-accent)',
+                  color: 'var(--text-warning-strong)',
                   marginBottom: '0.5rem',
                 }}>
                   Navigation
@@ -436,7 +435,7 @@ export function LandingPage() {
                   top: '0.75rem',
                   right: '0.75rem',
                   background: 'var(--eucalyptus-green)',
-                  color: 'white',
+                  color: 'var(--slate-700)',
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
@@ -450,7 +449,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.1rem',
-                  color: 'var(--eucalyptus-green)',
+                  color: 'var(--christmas-green-dark)',
                   marginBottom: '0.5rem',
                 }}>
                   Mobile-First
@@ -479,7 +478,7 @@ export function LandingPage() {
                   position: 'absolute',
                   top: '1rem',
                   right: '1rem',
-                  background: 'var(--christmas-green)',
+                  background: 'var(--christmas-green-dark)',
                   color: 'white',
                   width: '32px',
                   height: '32px',
@@ -521,7 +520,7 @@ export function LandingPage() {
                   position: 'absolute',
                   top: '0.75rem',
                   right: '0.75rem',
-                  background: 'var(--fire-red-light)',
+                  background: 'var(--fire-red)',
                   color: 'white',
                   width: '28px',
                   height: '28px',
@@ -536,7 +535,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.1rem',
-                  color: 'var(--fire-red-light)',
+                  color: 'var(--fire-red)',
                   marginBottom: '0.5rem',
                 }}>
                   Progress
@@ -648,7 +647,7 @@ export function LandingPage() {
                   position: 'absolute',
                   top: '0.75rem',
                   right: '0.75rem',
-                  background: 'var(--christmas-green)',
+                  background: 'var(--christmas-green-dark)',
                   color: 'white',
                   width: '28px',
                   height: '28px',
@@ -663,7 +662,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.1rem',
-                  color: 'var(--christmas-green)',
+                  color: 'var(--christmas-green-dark)',
                   marginBottom: '0.5rem',
                 }}>
                   Free to Follow
@@ -692,7 +691,7 @@ export function LandingPage() {
                   top: '1rem',
                   right: '1rem',
                   background: 'var(--sunset-orange)',
-                  color: 'white',
+                  color: 'var(--slate-700)',
                   width: '32px',
                   height: '32px',
                   borderRadius: '50%',
@@ -706,7 +705,7 @@ export function LandingPage() {
                 <h3 style={{
                   fontFamily: 'var(--font-heading)',
                   fontSize: '1.4rem',
-                  color: 'var(--sunset-orange)',
+                  color: 'var(--summer-gold-dark)',
                   marginBottom: '0.75rem',
                 }}>
                   Multi-Brigade Support
@@ -735,7 +734,7 @@ export function LandingPage() {
                   position: 'absolute',
                   top: '1rem',
                   right: '1rem',
-                  background: 'var(--ocean-blue)',
+                  background: 'var(--text-info-strong)',
                   color: 'white',
                   width: '32px',
                   height: '32px',
@@ -854,7 +853,7 @@ export function LandingPage() {
                   fontFamily: 'var(--font-heading)',
                   fontSize: '2.5rem',
                   fontWeight: 'bold',
-                  color: 'var(--gold-accent)',
+                  color: 'var(--summer-gold-dark)',
                 }}>
                   ⚡ Real-Time
                 </div>
@@ -995,7 +994,7 @@ export function LandingPage() {
                 </div>
                 <p style={{ color: 'var(--neutral-600)', fontSize: '0.9rem', margin: '0.5rem 0 1.5rem' }}>
                   Free trial with unlimited use.
-                  <span style={{ display: 'block', fontSize: '0.8rem', marginTop: '0.25rem', color: 'var(--neutral-500)' }}>
+                  <span style={{ display: 'block', fontSize: '0.8rem', marginTop: '0.25rem', color: 'var(--neutral-600)' }}>
                     Included with a paid Station Kit subscription.
                   </span>
                 </p>
@@ -1030,8 +1029,8 @@ export function LandingPage() {
                     cursor: 'pointer',
                     transition: 'all 0.2s',
                   }}
-                  onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.9')}
-                  onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--fire-red-dark)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--fire-red)')}
                 >
                   🎅 Get Started
                 </button>
@@ -1047,7 +1046,6 @@ export function LandingPage() {
                 textAlign: 'center',
                 display: 'flex',
                 flexDirection: 'column',
-                opacity: 0.75,
               }}>
                 <div style={{ fontSize: '56px', marginBottom: '1rem' }}>🏢</div>
                 <h3 style={{

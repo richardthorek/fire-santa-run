@@ -20,6 +20,7 @@ import { generateShareableLink } from '../utils/routeHelpers';
 import type { Route } from '../types';
 import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime, formatEventStartInEventZone } from '../utils/countdown';
 import type { Brigade } from '../storage/types';
+import { accentTextOn } from '../utils/brandAccent';
 
 
 export function RoutePosterPage() {
@@ -77,6 +78,9 @@ export function RoutePosterPage() {
   }));
   const logoSrc = safeImageSrc(brigade?.logo);
   const accent = brigade?.themeColor || 'var(--fire-red)';
+  // Brigades pick any theme colour; the headline uses it as text on white,
+  // so darken pale picks (yellow, pastels) to reach 4.5:1. Borders stay raw.
+  const accentText = accentTextOn(brigade?.themeColor, 'var(--fire-red)');
 
   return (
     <div style={{ background: 'var(--neutral-100)', minHeight: '100vh', padding: '1rem' }}>
@@ -162,7 +166,7 @@ export function RoutePosterPage() {
             fontFamily: 'var(--font-heading)',
             fontSize: '15mm',
             lineHeight: 1.1,
-            color: accent,
+            color: accentText,
             margin: '2mm 0 1mm',
           }}
         >
@@ -227,7 +231,7 @@ export function RoutePosterPage() {
           Free on any phone — no app, no sign-up. Watch the truck move street by street.
         </p>
 
-        <div style={{ marginTop: 'auto', paddingTop: '5mm', fontSize: '3.2mm', color: 'var(--neutral-500)' }}>
+        <div style={{ marginTop: 'auto', paddingTop: '5mm', fontSize: '3.2mm', color: 'var(--neutral-600)' }}>
           🎄 Powered by Fire Santa Run
         </div>
       </div>

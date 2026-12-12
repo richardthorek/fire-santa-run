@@ -339,7 +339,9 @@ input, select, textarea {
 
 input:focus, select:focus, textarea:focus {
   border-color: var(--fire-red);
-  outline: none;
+  /* No `outline: none` here: it came later than the shared :focus-visible
+   * ring above and cancelled it, and most fields set an inline `border`
+   * that beats this border-color, so they had no visible focus state. */
   box-shadow: 0 0 0 3px rgba(211, 47, 47, 0.1);
 }
 

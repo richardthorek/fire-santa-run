@@ -18,6 +18,7 @@ import {
   type RouteSortOptions,
 } from '../utils/routeHelpers';
 import { useBrigade } from '../context';
+import { COLORS } from '../utils/constants';
 import { format } from 'date-fns';
 
 export function Dashboard() {
@@ -351,7 +352,7 @@ export function Dashboard() {
           style={{
             padding: '0.875rem 1.25rem',
             background: 'white',
-            color: 'var(--christmas-green)',
+            color: COLORS.christmasGreenText,
             borderRadius: 'var(--border-radius-sm)',
             fontWeight: 600,
             fontFamily: 'var(--font-body)',
@@ -361,12 +362,12 @@ export function Dashboard() {
             cursor: 'pointer',
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'var(--christmas-green)';
+            e.currentTarget.style.background = COLORS.christmasGreenText;
             e.currentTarget.style.color = 'white';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = 'white';
-            e.currentTarget.style.color = 'var(--christmas-green)';
+            e.currentTarget.style.color = COLORS.christmasGreenText;
           }}
         >
           <span aria-hidden="true">📥</span> Import
@@ -500,7 +501,7 @@ export function Dashboard() {
                 fontFamily: 'var(--font-body)',
                 fontWeight: 600,
                 cursor: 'pointer',
-                backgroundColor: showFilters ? 'var(--fire-red-light)' : 'white',
+                backgroundColor: showFilters ? 'var(--fire-red)' : 'white',
                 color: showFilters ? 'white' : 'var(--neutral-700)',
               }}
             >
@@ -519,7 +520,7 @@ export function Dashboard() {
                   fontWeight: 600,
                   cursor: 'pointer',
                   backgroundColor: 'white',
-                  color: 'var(--summer-gold)',
+                  color: COLORS.summerGoldText,
                 }}
               >
                 ✕ Clear
@@ -686,7 +687,7 @@ export function Dashboard() {
           const isSelected = filterStatus === status;
           const isArchived = status === 'archived';
           const tabBorder = isArchived && !isSelected ? '1px dashed var(--neutral-400)' : 'none';
-          const tabColor = isSelected ? (isArchived ? '#9E9E9E' : 'var(--fire-red)') : 'var(--neutral-700)';
+          const tabColor = isSelected ? (isArchived ? 'var(--neutral-600)' : 'var(--fire-red)') : 'var(--neutral-700)';
           const tabLabel = status === 'all' ? 'All' : isArchived ? '📦 Archived' : status.charAt(0).toUpperCase() + status.slice(1);
           return (
             <button
@@ -740,7 +741,7 @@ export function Dashboard() {
         }}>
           <span style={{ fontSize: '1.25rem', flexShrink: 0 }}>⏳</span>
           <div>
-            <strong style={{ color: '#E65100', display: 'block', marginBottom: '0.25rem' }}>
+            <strong style={{ color: '#BF360C', display: 'block', marginBottom: '0.25rem' }}>
               Auto-archive reminder
             </strong>
             <span style={{ color: '#BF360C', fontSize: '0.875rem' }}>
@@ -818,7 +819,7 @@ export function Dashboard() {
             aria-label="Create your first route"
             style={{
               padding: '0.875rem 1.75rem',
-              background: 'linear-gradient(135deg, var(--summer-gold-dark) 0%, var(--summer-gold-darker) 100%)',
+              background: `linear-gradient(135deg, ${COLORS.summerGoldText} 0%, #6E4A00 100%)`,
               color: 'white',
               textDecoration: 'none',
               borderRadius: 'var(--border-radius-sm)',
@@ -918,19 +919,19 @@ export function Dashboard() {
                   <div style={{ fontWeight: 600, color: '#D32F2F' }}>
                     {route.waypoints.length}
                   </div>
-                  <div style={{ color: '#9e9e9e', fontSize: '0.75rem' }}>Stops</div>
+                  <div style={{ color: '#616161', fontSize: '0.75rem' }}>Stops</div>
                 </div>
                 <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontWeight: 600, color: '#FFA726' }}>
+                  <div style={{ fontWeight: 600, color: COLORS.summerGoldText }}>
                     {route.distance ? formatDistance(route.distance) : '—'}
                   </div>
-                  <div style={{ color: '#9e9e9e', fontSize: '0.75rem' }}>Distance</div>
+                  <div style={{ color: '#616161', fontSize: '0.75rem' }}>Distance</div>
                 </div>
                 <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontWeight: 600, color: '#43A047' }}>
+                  <div style={{ fontWeight: 600, color: COLORS.christmasGreenText }}>
                     {route.estimatedDuration ? formatDuration(route.estimatedDuration) : '—'}
                   </div>
-                  <div style={{ color: '#9e9e9e', fontSize: '0.75rem' }}>Duration</div>
+                  <div style={{ color: '#616161', fontSize: '0.75rem' }}>Duration</div>
                 </div>
               </div>
 
@@ -945,10 +946,10 @@ export function Dashboard() {
                     style={{
                       flex: 1,
                       padding: '0.5rem',
-                      border: '2px solid #43A047',
+                      border: `2px solid ${COLORS.christmasGreenText}`,
                       borderRadius: '8px',
                       background: 'white',
-                      color: '#43A047',
+                      color: COLORS.christmasGreenText,
                       cursor: restoringId === route.id ? 'not-allowed' : 'pointer',
                       fontSize: '0.875rem',
                       fontWeight: 600,
@@ -985,7 +986,7 @@ export function Dashboard() {
                             borderRadius: '8px',
                             background: isGoLive
                               ? 'linear-gradient(135deg, #D32F2F 0%, #B71C1C 100%)'
-                              : 'linear-gradient(135deg, #29B6F6 0%, #0288D1 100%)',
+                              : `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`,
                             color: 'white',
                             cursor: 'pointer',
                             fontSize: '0.875rem',
@@ -1042,7 +1043,7 @@ export function Dashboard() {
                         border: '2px solid var(--summer-gold)',
                         borderRadius: '8px',
                         background: 'white',
-                        color: 'var(--summer-gold)',
+                        color: COLORS.summerGoldText,
                         cursor: 'pointer',
                         fontSize: '0.875rem',
                         fontWeight: 600,
@@ -1064,7 +1065,7 @@ export function Dashboard() {
                           border: '2px solid #9E9E9E',
                           borderRadius: '8px',
                           background: 'white',
-                          color: '#9E9E9E',
+                          color: '#616161',
                           cursor: archivingId === route.id ? 'not-allowed' : 'pointer',
                           fontSize: '0.875rem',
                           fontWeight: 600,

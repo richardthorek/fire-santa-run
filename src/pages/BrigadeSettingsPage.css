@@ -277,7 +277,7 @@
 
 .bsp__save-success {
   font-size: 0.875rem;
-  color: var(--christmas-green, #43a047);
+  color: var(--christmas-green-dark, #0B5C3B); /* christmas-green text is 3.4:1 on white */
   font-weight: 600;
   margin: 0;
 }
@@ -321,6 +321,10 @@
 }
 
 .bsp__btn--ghost:hover:not(:disabled) {
+  /* Without this the global `button:hover` (higher specificity than
+   * .bsp__btn--ghost) paints a dark-red fill under the red text (~1.4:1). */
+  background: transparent;
+  box-shadow: none;
   border-color: var(--fire-red, #d32f2f);
   color: var(--fire-red, #d32f2f);
 }

@@ -46,7 +46,6 @@
 
 .bdp__hero-desc {
   font-size: 1.0625rem;
-  opacity: 0.9;
   margin: 0 0 1.5rem;
 }
 
@@ -85,7 +84,7 @@
 }
 
 .bdp__near-btn:focus-visible {
-  outline: 3px solid rgba(255, 255, 255, 0.7);
+  outline: 3px solid white;
   outline-offset: 2px;
 }
 
@@ -112,7 +111,7 @@
 }
 
 .bdp__search:focus {
-  outline: 3px solid rgba(255, 255, 255, 0.7);
+  outline: 3px solid white;
   outline-offset: 2px;
 }
 
@@ -185,7 +184,7 @@
 /* Result count */
 .bdp__result-count {
   font-size: 0.875rem;
-  color: var(--neutral-600, #757575);
+  color: var(--neutral-700, #616161);
   margin: 0 0 1rem;
 }
 
@@ -197,7 +196,7 @@
   gap: 0.75rem;
   padding: 3rem 1rem;
   text-align: center;
-  color: var(--neutral-600, #757575);
+  color: var(--neutral-700, #616161);
 }
 
 .bdp__state-emoji {
@@ -318,7 +317,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--fire-red, #d32f2f);
+  color: var(--fire-red-dark, #b71c1c);
   background: #FFEBEE;
   padding: 1px 6px;
   border-radius: 4px;
@@ -328,7 +327,7 @@
   display: inline-block;
   font-size: 0.6875rem;
   font-weight: 700;
-  color: var(--christmas-green, #43a047);
+  color: var(--christmas-green-dark, #0b5c3b);
   background: #e8f5e9;
   padding: 1px 6px;
   border-radius: 4px;
@@ -341,7 +340,7 @@
   right: 0.5rem;
   font-size: 0.6875rem;
   font-weight: 700;
-  color: var(--neutral-600, #757575);
+  color: var(--neutral-700, #616161);
   background: var(--neutral-100, #f5f5f5);
   padding: 1px 6px;
   border-radius: 4px;
@@ -377,7 +376,7 @@
 }
 
 .bdp__claim-link:hover {
-  filter: brightness(1.1);
+  filter: brightness(0.92); /* brightening dropped white text below 4.5:1 */
   transform: translateY(-1px);
 }
 

@@ -69,7 +69,7 @@ export function TrackingSantaStatus({
                 <p style={{
                   margin: '0.25rem 0 0',
                   fontSize: '0.875rem',
-                  color: 'var(--neutral-700)',
+                  color: 'var(--text-secondary, var(--neutral-700))',
                 }}>
                   📍 {suburb}
                 </p>
@@ -78,7 +78,7 @@ export function TrackingSantaStatus({
                 <p style={{ 
                   margin: '0.5rem 0 0', 
                   fontSize: '0.875rem', 
-                  color: 'var(--neutral-700)',
+                  color: 'var(--text-secondary, var(--neutral-700))',
                 }}>
                   ⏱️ ETA to next stop: <strong>{currentLocation.nextWaypointEta}</strong>
                 </p>
@@ -89,10 +89,10 @@ export function TrackingSantaStatus({
       ) : route.status === 'active' ? (
         <div style={{
           padding: '1rem',
-          backgroundColor: 'var(--neutral-100)',
+          backgroundColor: 'var(--bg-card, var(--neutral-100))',
           borderRadius: 'var(--border-radius-xs)',
         }}>
-          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--neutral-700)' }}>
+          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary, var(--neutral-700))' }}>
             ⏳ Waiting for Santa to start broadcasting...
           </p>
         </div>
@@ -114,7 +114,7 @@ export function TrackingSantaStatus({
           borderRadius: 'var(--border-radius-xs)',
           borderLeft: '4px solid var(--christmas-green)',
         }}>
-          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--neutral-700)', fontWeight: 600 }}>
+          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary, var(--neutral-700))', fontWeight: 600 }}>
             🎅 It's time! Santa's run is about to begin — stay tuned!
           </p>
         </div>
