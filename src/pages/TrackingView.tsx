@@ -488,7 +488,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   alignItems: 'center',
                   gap: '0.5rem',
                 }}>
-                  🎁 Progress
+                  {route.status === 'active' ? '🎅 Santa is out' : '🎁 Santa’s route'}
                 </h2>
                 <span style={{
                   color: 'var(--text-secondary, var(--neutral-700))',
@@ -496,7 +496,9 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   fontSize: '0.85rem',
                   marginLeft: 'auto',
                 }}>
-                  {completedWaypoints} / {totalWaypoints} stops
+                  {route.status === 'active'
+                    ? `${completedWaypoints} / ${totalWaypoints} stops done`
+                    : `${totalWaypoints} stops`}
                 </span>
                 <svg
                   width="18"
