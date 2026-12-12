@@ -4,14 +4,16 @@
  * Asserts the backend has the configuration it needs before accepting traffic.
  * Called once at startup (see server/src/main.ts).
  *
- * - Development mode (DEV_MODE=true): logs warnings only, never exits.
+ * - Development mode (DEV_MODE=true): fatal unless storage is a local Azurite
+ *   emulator and the process is not a production container (see
+ *   devModeRefusalReason in storage.ts); otherwise logs warnings only.
  * - Production mode: a missing Storage connection string is fatal (the API is
  *   useless without it); a missing Web PubSub connection string is a loud
  *   warning (the SPA and read-only tracking can still serve, but live
  *   broadcasting will fail until it is configured).
  */
 
-import { STORAGE_CONNECTION_STRING, isDevMode as devModeFlag } from './storage.js';
+import { STORAGE_CONNECTION_STRING, isDevMode as devModeFlag, devModeRefusalReason } from './storage.js';
 
 export interface ServerConfigResult {
   isDevMode: boolean;
@@ -23,6 +25,11 @@ export function evaluateServerConfig(): ServerConfigResult {
   const devMode = devModeFlag;
   const fatal: string[] = [];
   const warnings: string[] = [];
+
+  // DEV_MODE makes validateToken() return a platform admin for every request.
+  // Refuse to start unless this is unmistakably a local Azurite setup.
+  const devModeRefusal = devModeRefusalReason();
+  if (devModeRefusal) fatal.push(devModeRefusal);
 
   // storage.ts itself defaults DEV_MODE to Azurite when no explicit
   // connection string is set (see AZURITE_CONNECTION_STRING there), so
