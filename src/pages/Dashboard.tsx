@@ -980,6 +980,18 @@ export function Dashboard() {
                                 confirmLabel: 'Start run',
                               });
                               if (!ok) return;
+                              // The confirmed Start run is the one explicit action
+                              // that makes a run live; the navigator does not.
+                              try {
+                                await saveRoute({
+                                  ...route,
+                                  status: 'active',
+                                  startedAt: new Date().toISOString(),
+                                });
+                              } catch {
+                                await dialog.alert('Failed to start the run. Please try again.');
+                                return;
+                              }
                             }
                             primeGeolocationPermission();
                             navigate(`/routes/${route.id}/navigate`);
