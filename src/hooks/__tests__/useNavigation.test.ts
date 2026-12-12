@@ -11,7 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useNavigation, ARRIVAL_RADIUS_M, LEG_RETRY_MS } from '../useNavigation';
+import { useNavigation, ARRIVAL_RADIUS_M, ARRIVAL_DWELL_MS, LEG_RETRY_MS } from '../useNavigation';
 import type { GeolocationCoordinates } from '../useGeolocation';
 import type { NavigationStep, Route } from '../../types';
 import type { DirectionsResult } from '../../utils/mapbox';
@@ -124,8 +124,12 @@ async function tick(rerender: () => void, coordinates: LngLat, overrides: Partia
 // ~185 m west of the station, so the first stop isn't reached on start.
 const START: LngLat = [151.198, LAT];
 
-async function startRun(options: Partial<Parameters<typeof useNavigation>[0]> = {}, startAt: LngLat = START, heading: number | null = 90) {
-  const route = buildRoute();
+async function startRun(
+  options: Partial<Parameters<typeof useNavigation>[0]> = {},
+  startAt: LngLat = START,
+  heading: number | null = 90,
+  route: Route = buildRoute(),
+) {
   setGeolocation(startAt, { heading });
   const hook = renderHook((props: Partial<Parameters<typeof useNavigation>[0]>) =>
     useNavigation({ route, voiceEnabled: false, ...options, ...props }),
@@ -144,6 +148,7 @@ describe('useNavigation: one leg at a time', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 
@@ -249,8 +254,13 @@ describe('useNavigation: one leg at a time', () => {
 
   it(`completes a stop exactly once on arrival within ${ARRIVAL_RADIUS_M} m`, async () => {
     expect(ARRIVAL_RADIUS_M).toBe(75);
+    vi.useFakeTimers();
     const onWaypointComplete = vi.fn();
     const { result, rerender } = await startRun({ onWaypointComplete });
+    // Past the hold at the start of navigation.
+    await act(async () => {
+      vi.advanceTimersByTime(ARRIVAL_DWELL_MS);
+    });
 
     // ~79 m short of the station: not yet.
     await tick(rerender, [151.19915, LAT]);
@@ -488,5 +498,109 @@ describe('useNavigation: off route, measured against the current leg', () => {
     expect(result.current.navigationState.isOffRoute).toBe(true);
     await tick(rerender, ON_LEG);
     expect(result.current.navigationState.isOffRoute).toBe(false);
+  });
+});
+
+describe('useNavigation: hold before the next automatic arrival', () => {
+  // Two stops ~46 m apart, then a far one.
+  const NEAR: LngLat = [151.2005, LAT];
+  function closeStopsRoute(): Route {
+    const route = buildRoute();
+    route.waypoints = [
+      { id: 'wp-0', name: 'Station', coordinates: STATION, order: 0, isCompleted: false },
+      { id: 'wp-1', name: 'Near St', coordinates: NEAR, order: 1, isCompleted: false },
+      { id: 'wp-2', name: 'Pine St', coordinates: PINE, order: 2, isCompleted: false },
+    ];
+    return route;
+  }
+
+  async function wait(ms: number) {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    legCounter = 0;
+    mockGetDirections.mockImplementation(async (coords) => straightLeg(coords[0], coords[coords.length - 1]));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it('does not complete a close next stop until 20 s have passed', async () => {
+    const onWaypointComplete = vi.fn();
+    const { result, rerender } = await startRun({ onWaypointComplete }, START, 90, closeStopsRoute());
+    await wait(ARRIVAL_DWELL_MS);
+    await tick(rerender, STATION);
+    expect(onWaypointComplete).toHaveBeenCalledTimes(1);
+    expect(result.current.navigationState.nextWaypoint?.id).toBe('wp-1');
+
+    // Still at the station, ~46 m from the next stop: held.
+    for (let i = 0; i < 3; i++) {
+      await wait(5_000);
+      await tick(rerender, STATION);
+    }
+    expect(onWaypointComplete).toHaveBeenCalledTimes(1);
+
+    await wait(5_000);
+    await tick(rerender, STATION);
+    expect(onWaypointComplete).toHaveBeenCalledTimes(2);
+    expect(onWaypointComplete.mock.calls[1][0]).toMatchObject({ id: 'wp-1' });
+  });
+
+  it('completes the close next stop once the truck has moved 30 m from the last one', async () => {
+    const onWaypointComplete = vi.fn();
+    const { rerender } = await startRun({ onWaypointComplete }, START, 90, closeStopsRoute());
+    await wait(ARRIVAL_DWELL_MS);
+    await tick(rerender, STATION);
+    expect(onWaypointComplete).toHaveBeenCalledTimes(1);
+
+    await wait(2_000);
+    await tick(rerender, [151.2002, LAT]); // ~19 m on: still held
+    expect(onWaypointComplete).toHaveBeenCalledTimes(1);
+
+    await wait(2_000);
+    await tick(rerender, [151.20035, LAT]); // ~32 m on
+    expect(onWaypointComplete).toHaveBeenCalledTimes(2);
+  });
+
+  it('never holds Done or Skip', async () => {
+    const { result, rerender } = await startRun({}, START, 90, closeStopsRoute());
+    await tick(rerender, STATION);
+    act(() => {
+      result.current.completeWaypoint('wp-0');
+    });
+    await flush();
+    act(() => {
+      result.current.completeWaypoint('wp-1');
+    });
+    await flush();
+    expect(result.current.navigationState.completedWaypointIds).toEqual(['wp-0', 'wp-1']);
+    act(() => {
+      result.current.skipToNextWaypoint();
+    });
+    await flush();
+    expect(result.current.navigationState.skippedWaypointIds).toEqual(['wp-2']);
+  });
+
+  it('does not complete stop 0 in the first 20 s, even when starting inside the radius', async () => {
+    const onWaypointComplete = vi.fn();
+    const atStation: LngLat = [151.1995, LAT]; // ~46 m from stop 0
+    const { result, rerender } = await startRun({ onWaypointComplete }, atStation, 90);
+    for (let i = 0; i < 3; i++) {
+      await wait(5_000);
+      await tick(rerender, atStation);
+    }
+    expect(onWaypointComplete).not.toHaveBeenCalled();
+    expect(result.current.navigationState.nextWaypoint?.id).toBe('wp-0');
+
+    await wait(5_000);
+    await tick(rerender, atStation);
+    expect(onWaypointComplete).toHaveBeenCalledTimes(1);
+    expect(onWaypointComplete.mock.calls[0][0]).toMatchObject({ id: 'wp-0' });
   });
 });

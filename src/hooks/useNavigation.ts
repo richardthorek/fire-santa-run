@@ -57,6 +57,12 @@ const OFF_ROUTE_DEBOUNCE_MS = 8_000;
  *  as off route: Mapbox snaps the leg's start to the nearest road, which can
  *  be well away from a truck in a station yard or car park. */
 const LEG_START_GRACE_METERS = 100;
+/** After a stop is finished (and at the start of navigation), the next stop is
+ *  not completed automatically until this long has passed... */
+export const ARRIVAL_DWELL_MS = 20_000;
+/** ...or the truck has moved this far from where the previous stop finished.
+ *  Stops a cluster of close stops completing in a chain. */
+export const ARRIVAL_DWELL_MOVE_M = 30;
 /** At most one automatic reroute in this window. */
 const MIN_MS_BETWEEN_REROUTES = 30_000;
 /** The opening "Head to <stop>" line shows until the truck is this far along a new leg. */
@@ -206,6 +212,13 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   // Recent fixes, to tell a parked truck from a moving one when the device
   // reports no speed.
   const recentFixesRef = useRef<TimedFix[]>([]);
+  // Automatic arrival is held after each finish (and at start): until
+  // ARRIVAL_DWELL_MS has passed, or the truck has moved ARRIVAL_DWELL_MOVE_M
+  // from `coordinates` (null at start: time only).
+  const arrivalHoldRef = useRef<{ at: number; coordinates: [number, number] | null } | null>(null);
+  useEffect(() => {
+    if (isNavigating) arrivalHoldRef.current = { at: Date.now(), coordinates: null };
+  }, [isNavigating]);
 
   const updatedRouteRef = useRef(updatedRoute);
   useEffect(() => {
@@ -491,6 +504,10 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     const waypoint = waypointsRef.current.find(wp => wp.id === waypointId);
     if (!waypoint) return;
     finishedIdsRef.current.add(waypointId);
+    arrivalHoldRef.current = {
+      at: Date.now(),
+      coordinates: recentFixesRef.current[recentFixesRef.current.length - 1]?.coordinates ?? null,
+    };
 
     // Same data as before for both: the stop is marked completed with a time.
     const actualArrival = new Date().toISOString();
@@ -615,9 +632,17 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       }
     }
 
-    // Arrival: within ARRIVAL_RADIUS_M of the current stop marks it done once.
+    // Arrival: within ARRIVAL_RADIUS_M of the current stop marks it done once,
+    // unless still held after the previous finish (or the start). Done and
+    // Skip are never held.
+    const hold = arrivalHoldRef.current;
+    const held =
+      hold !== null &&
+      Date.now() - hold.at < ARRIVAL_DWELL_MS &&
+      (hold.coordinates === null || calculateDistance(position.coordinates, hold.coordinates) < ARRIVAL_DWELL_MOVE_M);
     if (
       nextWaypoint &&
+      !held &&
       !finishedIdsRef.current.has(nextWaypoint.id) &&
       isNearWaypoint(position.coordinates, nextWaypoint, ARRIVAL_RADIUS_M)
     ) {
