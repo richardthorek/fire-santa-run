@@ -27,10 +27,13 @@ import {
   findNextWaypoint,
   formatETA,
   formatHeadToInstruction,
+  isEffectivelyStopped,
   isNearWaypoint,
   projectOntoRoute,
+  pruneFixHistory,
   stopDisplayName,
   updateSmoothedSpeed,
+  type TimedFix,
 } from '../utils/navigation';
 import {
   voiceService,
@@ -50,6 +53,10 @@ const OFF_ROUTE_ENTER_METERS = 60;
 const OFF_ROUTE_CLEAR_METERS = 40;
 const OFF_ROUTE_CONSECUTIVE_FIXES = 3;
 const OFF_ROUTE_DEBOUNCE_MS = 8_000;
+/** A fix this close to where the current leg was requested is never counted
+ *  as off route: Mapbox snaps the leg's start to the nearest road, which can
+ *  be well away from a truck in a station yard or car park. */
+const LEG_START_GRACE_METERS = 100;
 /** At most one automatic reroute in this window. */
 const MIN_MS_BETWEEN_REROUTES = 30_000;
 /** The opening "Head to <stop>" line shows until the truck is this far along a new leg. */
@@ -194,6 +201,11 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   const offRouteConsecutiveRef = useRef(0);
   const offRouteSinceRef = useRef<number | null>(null);
   const lastRerouteAtRef = useRef<number>(-Infinity);
+  // Where the current leg was requested from (the truck's position then).
+  const legOriginRef = useRef<[number, number] | null>(null);
+  // Recent fixes, to tell a parked truck from a moving one when the device
+  // reports no speed.
+  const recentFixesRef = useRef<TimedFix[]>([]);
 
   const updatedRouteRef = useRef(updatedRoute);
   useEffect(() => {
@@ -258,6 +270,11 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   useEffect(() => {
     if (!position) return;
     smoothedSpeedRef.current = updateSmoothedSpeed(smoothedSpeedRef.current, position.speed);
+    const now = Date.now();
+    recentFixesRef.current = pruneFixHistory(
+      [...recentFixesRef.current, { at: now, coordinates: position.coordinates }],
+      now,
+    );
   }, [position]);
 
   const navigationState = useMemo<NavigationState>(() => {
@@ -378,6 +395,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       if (seq !== legSeqRef.current || finishedIdsRef.current.has(stop.id)) return; // superseded
 
       legFailureRef.current = null;
+      legOriginRef.current = origin.coordinates;
       lastAlongRouteDistanceRef.current = null;
       offRouteConsecutiveRef.current = 0;
       offRouteSinceRef.current = null;
@@ -516,7 +534,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   // Off-route debounce against the current leg, and a quiet automatic reroute
   // once confirmed (no prompt), at most once per MIN_MS_BETWEEN_REROUTES.
   useEffect(() => {
-    if (!isNavigating || !match) return;
+    if (!isNavigating || !match || !position) return;
 
     const offBy = match.projection.offRouteDistance;
     const now = Date.now();
@@ -531,6 +549,19 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       }
       return;
     }
+
+    // Parked (station yard, car park, waiting at a stop): no off-route
+    // checks, so a truck sitting off the road never reroutes over and over.
+    if (isEffectivelyStopped(position.speed, recentFixesRef.current, position.coordinates, now)) {
+      offRouteConsecutiveRef.current = 0;
+      offRouteSinceRef.current = null;
+      return;
+    }
+
+    // Near where this leg started: the leg may begin on a road some way off,
+    // so a fix here is never counted as off route.
+    const origin = legOriginRef.current;
+    if (origin && calculateDistance(position.coordinates, origin) <= LEG_START_GRACE_METERS) return;
 
     if (offBy > OFF_ROUTE_ENTER_METERS) {
       if (offRouteConsecutiveRef.current === 0) offRouteSinceRef.current = now;
@@ -552,7 +583,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     ) {
       reroute();
     }
-  }, [match, isNavigating, isOffRouteDebounced, isRerouting, reroute]);
+  }, [match, position, isNavigating, isOffRouteDebounced, isRerouting, reroute]);
 
   // Voice cues for the current leg's turns, and automatic arrival.
   useEffect(() => {

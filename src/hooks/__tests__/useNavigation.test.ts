@@ -379,6 +379,66 @@ describe('useNavigation: off route, measured against the current leg', () => {
     expect(mockGetDirections).toHaveBeenLastCalledWith([elsewhere, STATION], { bearings: [null, null] });
   });
 
+  it('never reroutes while parked off the leg (GPS speed below 1.5 m/s)', async () => {
+    const onRerouted = vi.fn();
+    const { result, rerender } = await startRun({ onRerouted }, NORTH, 180);
+    // Two minutes parked in a car park ~450 m off the leg, one fix every 5 s.
+    for (let i = 0; i < 24; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(5_000);
+      });
+      await tick(rerender, ON_PLANNED_ONLY, { speed: i % 2 === 0 ? 0 : 1.2 });
+    }
+    expect(mockGetDirections).toHaveBeenCalledTimes(1);
+    expect(onRerouted).not.toHaveBeenCalled();
+    expect(result.current.navigationState.isOffRoute).toBe(false);
+  });
+
+  it('never reroutes while parked off the leg with no GPS speed (moved under 15 m in 30 s)', async () => {
+    const { result, rerender } = await startRun({}, NORTH, 180);
+    // Arrive slowly (speed reported) and sit for 35 s...
+    for (let i = 0; i < 7; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(5_000);
+      });
+      await tick(rerender, ON_PLANNED_ONLY, { speed: 0.3 });
+    }
+    // ...then the device stops reporting speed while the truck stays put, with jitter.
+    const jitter: LngLat = [151.20405, LAT];
+    for (let i = 0; i < 12; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(5_000);
+      });
+      await tick(rerender, i % 2 === 0 ? jitter : ON_PLANNED_ONLY, { speed: null });
+    }
+    expect(mockGetDirections).toHaveBeenCalledTimes(1);
+    expect(result.current.navigationState.isOffRoute).toBe(false);
+
+    // Once it is moving again (speed reported) off the leg, it reroutes as usual.
+    for (let i = 0; i < 3; i++) await tick(rerender, ON_PLANNED_ONLY, { speed: 6 });
+    expect(mockGetDirections).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not count fixes within 100 m of where the leg started as off route', async () => {
+    // The leg starts on a road ~85 m east of the truck (a station yard set back from the road).
+    const ROAD: LngLat = [151.20092, -33.8668];
+    mockGetDirections.mockImplementationOnce(async () => ({
+      ...straightLeg(ROAD, STATION),
+      geometry: { type: 'LineString', coordinates: [ROAD, [151.20092, LAT], STATION] },
+    }));
+    const { result, rerender } = await startRun({}, NORTH, 180);
+    const nearYard: LngLat = [151.2, -33.86685]; // ~6 m from the leg's origin, ~85 m off the leg
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(3_000);
+      });
+      // Moving slowly around the yard, speed reported above the stopped threshold.
+      await tick(rerender, i % 2 === 0 ? nearYard : NORTH, { speed: 2 });
+    }
+    expect(mockGetDirections).toHaveBeenCalledTimes(1);
+    expect(result.current.navigationState.isOffRoute).toBe(false);
+  });
+
   it('clears as soon as a fix comes back near the leg', async () => {
     const { result, rerender } = await startRun({}, NORTH, 180);
     mockGetDirections.mockImplementationOnce(() => new Promise(() => {}));

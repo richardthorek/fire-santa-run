@@ -500,6 +500,56 @@ export function isOffRoute(offRouteDistanceMeters: number, thresholdMeters: numb
   return offRouteDistanceMeters > thresholdMeters;
 }
 
+/** Below this GPS speed (m/s) the truck counts as stopped for off-route checks. */
+export const STOPPED_SPEED_MPS = 1.5;
+/** With no GPS speed, the truck counts as stopped when it has moved less than
+ *  STOPPED_MAX_MOVE_M over the last STOPPED_WINDOW_MS. */
+export const STOPPED_WINDOW_MS = 30_000;
+export const STOPPED_MAX_MOVE_M = 15;
+
+export interface TimedFix {
+  at: number;
+  coordinates: [number, number];
+}
+
+/**
+ * Whether the truck is effectively stopped (parked in a station yard or car
+ * park, waiting at a stop). Uses the GPS speed when the device reports one;
+ * otherwise needs fixes covering at least the last STOPPED_WINDOW_MS that all
+ * lie within STOPPED_MAX_MOVE_M of the current position. With too little
+ * history it is treated as moving.
+ */
+export function isEffectivelyStopped(
+  speedMetersPerSecond: number | null | undefined,
+  history: TimedFix[],
+  current: [number, number],
+  now: number,
+): boolean {
+  if (speedMetersPerSecond !== null && speedMetersPerSecond !== undefined && Number.isFinite(speedMetersPerSecond) && speedMetersPerSecond >= 0) {
+    return speedMetersPerSecond < STOPPED_SPEED_MPS;
+  }
+  const cutoff = now - STOPPED_WINDOW_MS;
+  let refIndex = -1;
+  for (let i = 0; i < history.length; i++) {
+    if (history[i].at <= cutoff) refIndex = i;
+  }
+  if (refIndex === -1) return false;
+  for (let i = refIndex; i < history.length; i++) {
+    if (calculateDistance(history[i].coordinates, current) >= STOPPED_MAX_MOVE_M) return false;
+  }
+  return true;
+}
+
+/** Drop fixes older than the stopped window, keeping the newest one before it. */
+export function pruneFixHistory(history: TimedFix[], now: number): TimedFix[] {
+  const cutoff = now - STOPPED_WINDOW_MS;
+  let firstKept = 0;
+  for (let i = 0; i < history.length; i++) {
+    if (history[i].at <= cutoff) firstKept = i;
+  }
+  return history.slice(firstKept);
+}
+
 /**
  * Calculate ETA based on distance and average speed
  */
