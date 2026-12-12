@@ -16,8 +16,12 @@
 import { Hono } from 'hono';
 import { rateLimit } from '../utils/rateLimit.js';
 import { hub } from '../realtime/hub.js';
+import { getTableClient, isDevMode } from '../utils/storage.js';
+import { PUBLIC_ROUTE_STATUSES } from '../utils/routeVisibility.js';
+import { findRouteEntityById } from '../utils/publicRouteLookup.js';
 
 const ENABLED = process.env.VIEWER_PINS_ENABLED !== 'false';
+const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 
 /** Match the client + hub coarsening: 3 dp ≈ 110m. */
 function coarsen(n: number): number {
@@ -68,6 +72,21 @@ viewerPinsRouter.post('/viewer-pins', async (c) => {
     lng < -180 || lng > 180 || lat < -90 || lat > 90
   ) {
     return c.json({ error: 'lng/lat must be valid coordinates' }, 400);
+  }
+
+  // Only a real, publicly visible route may get a hub entry: otherwise any
+  // string would allocate in-memory route state. The lookup is a cached point
+  // read for a route the viewer's page already loaded; an uncached ID costs a
+  // scan, which the 10/min limiter above already bounds per IP.
+  try {
+    const client = await getTableClient(ROUTES_TABLE);
+    const entity = await findRouteEntityById(client, routeId);
+    if (!entity || !PUBLIC_ROUTE_STATUSES.has(entity.status)) {
+      return c.json({ error: 'Route not found' }, 404);
+    }
+  } catch (error) {
+    console.error('Error checking route for viewer pin:', error);
+    return c.json({ error: 'Failed to check route' }, 500);
   }
 
   hub.setViewerPin(routeId, pinId, coarsen(lng), coarsen(lat));
