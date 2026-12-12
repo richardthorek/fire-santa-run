@@ -37,7 +37,7 @@ export function initAppInsights(): void {
       // ingestion path.
       .setAutoCollectConsole(true, true)
       .setAutoCollectExceptions(true)
-      .setAutoCollectPerformance(false)
+      .setAutoCollectPerformance(false, false)
       .setAutoCollectDependencies(false)
       .setSendLiveMetrics(false)
       .start();

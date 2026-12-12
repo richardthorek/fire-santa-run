@@ -1,6 +1,6 @@
 # Dependabot version updates configuration for Fire Santa Run
 # This file configures automated dependency updates for:
-# - npm packages (root application, API, and server)
+# - npm packages (root application and server)
 # - GitHub Actions workflows
 #
 # Grouping strategy: every ecosystem/directory groups BOTH version updates and
@@ -9,8 +9,8 @@
 # instead of one PR per dependency.
 #
 # Note: Dependabot cannot combine multiple package-ecosystems/directories into a
-# single PR — grouping is scoped per ecosystem+directory. The npm root, /api,
-# and /server each produce their own grouped PR(s).
+# single PR — grouping is scoped per ecosystem+directory. The npm root and
+# /server each produce their own grouped PR(s).
 #
 # See: https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 
@@ -29,31 +29,6 @@ updates:
       - "npm"
     commit-message:
       prefix: "chore(deps)"
-      include: "scope"
-    groups:
-      all-updates:
-        applies-to: version-updates
-        patterns:
-          - "*"
-      security-updates:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
-  # Azure Functions API npm dependencies
-  - package-ecosystem: "npm"
-    directory: "/api"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-    open-pull-requests-limit: 1
-    labels:
-      - "dependencies"
-      - "npm"
-      - "api"
-    commit-message:
-      prefix: "chore(deps-api)"
       include: "scope"
     groups:
       all-updates:

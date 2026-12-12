@@ -6,7 +6,6 @@ import { negotiateRouter } from './routes/negotiate.js';
 import { broadcastRouter } from './routes/broadcast.js';
 import { jobsRouter } from './routes/jobs.js';
 import { viewerPinsRouter } from './routes/viewerPins.js';
-import { fireStationsRouter } from './routes/fire-stations.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { healthRouter } from './routes/health.js';
 import { telemetryRouter } from './routes/telemetry.js';
@@ -36,8 +35,7 @@ const isAllowedOrigin = (origin: string | undefined): boolean => !!origin && ALL
  * sibling events.mapbox.com; mapbox-gl also spins up parsing workers from
  * blob: URLs, hence worker-src/child-src), Google Fonts (stylesheet +
  * font files), Geoscience Australia's fire-station lookup
- * (services.ga.gov.au, called directly from the browser — see
- * src/utils/fireStationData.ts), and Station Manager (SUITE_AUTH_URL —
+ * (services.ga.gov.au), and Station Manager (SUITE_AUTH_URL —
  * read live so this tracks whatever the deployment is actually configured
  * to call, including through the santa.stationkit.com.au domain move).
  * 'unsafe-inline' on style-src is a deliberate, common tradeoff: this is a
@@ -134,7 +132,6 @@ export function createApp() {
   app.route('/api', negotiateRouter);
   app.route('/api', broadcastRouter);
   app.route('/api', viewerPinsRouter);
-  app.route('/api', fireStationsRouter);
   app.route('/api/analytics', analyticsRouter);
   app.route('/api/push', pushRouter);
   app.route('/api/audit', auditRouter);

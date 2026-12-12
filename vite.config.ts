@@ -99,7 +99,7 @@ export default defineConfig(( env: ConfigEnv ): UserConfig => {
               // Split React and React-DOM into separate chunk
               'react-vendor': ['react', 'react-dom', 'react-router-dom'],
               // Split Mapbox (large mapping library) into separate chunk
-              'mapbox': ['mapbox-gl', '@mapbox/mapbox-gl-geocoder', '@mapbox/mapbox-gl-draw'],
+              'mapbox': ['mapbox-gl'],
               // Auth SDK is needed at boot (session restore), so it gets its own
               // chunk — kept separate from the Tables SDK, which browsers only
               // reach via the lazy storage adapter and should never download.
