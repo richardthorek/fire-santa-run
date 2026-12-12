@@ -463,49 +463,61 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
       {/* Control rail — voice / keep-screen-on / pause / emergency-stop, one
           column so nothing overlaps the header or each other. */}
       <div style={controlRailStyles.rail}>
-        <button
-          onClick={handleToggleVoice}
-          style={controlRailStyles.button}
-          aria-label={voiceEnabled ? 'Disable voice' : 'Enable voice'}
-        >
-          {voiceEnabled ? <Volume2 size={24} aria-hidden="true" /> : <VolumeX size={24} aria-hidden="true" />}
-        </button>
+        <div style={controlRailStyles.item}>
+          <button
+            onClick={handleToggleVoice}
+            style={controlRailStyles.button}
+            aria-label={voiceEnabled ? 'Disable voice' : 'Enable voice'}
+          >
+            {voiceEnabled ? <Volume2 size={24} aria-hidden="true" /> : <VolumeX size={24} aria-hidden="true" />}
+          </button>
+          <span style={controlRailStyles.caption} aria-hidden="true">{voiceEnabled ? 'Voice on' : 'Voice off'}</span>
+        </div>
 
         {wakeLockSupported ? (
-          <button
-            onClick={() => setKeepScreenOn(!keepScreenOn)}
-            style={{
-              ...controlRailStyles.button,
-              backgroundColor: keepScreenOn ? 'rgba(251, 192, 45, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-            }}
-            aria-label={keepScreenOn ? 'Disable keep screen on' : 'Enable keep screen on'}
-            aria-pressed={keepScreenOn}
-          >
-            {keepScreenOn ? <Sun size={24} aria-hidden="true" /> : <Moon size={24} aria-hidden="true" />}
-          </button>
+          <div style={controlRailStyles.item}>
+            <button
+              onClick={() => setKeepScreenOn(!keepScreenOn)}
+              style={{
+                ...controlRailStyles.button,
+                backgroundColor: keepScreenOn ? 'rgba(251, 192, 45, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+              }}
+              aria-label={keepScreenOn ? 'Disable keep screen on' : 'Enable keep screen on'}
+              aria-pressed={keepScreenOn}
+            >
+              {keepScreenOn ? <Sun size={24} aria-hidden="true" /> : <Moon size={24} aria-hidden="true" />}
+            </button>
+            <span style={controlRailStyles.caption} aria-hidden="true">Screen on</span>
+          </div>
         ) : (
           <div style={controlRailStyles.warningPill}>⚠️ Keep screen on manually</div>
         )}
 
-        <button
-          onClick={handleTogglePause}
-          style={{
-            ...controlRailStyles.button,
-            backgroundColor: isPaused ? 'rgba(67, 160, 71, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-          }}
-          aria-label={isPaused ? 'Resume run for viewers' : 'Pause run for viewers'}
-          aria-pressed={isPaused}
-        >
-          {isPaused ? <Play size={24} aria-hidden="true" /> : <Pause size={24} aria-hidden="true" />}
-        </button>
+        <div style={controlRailStyles.item}>
+          <button
+            onClick={handleTogglePause}
+            style={{
+              ...controlRailStyles.button,
+              backgroundColor: isPaused ? 'rgba(67, 160, 71, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+            }}
+            aria-label={isPaused ? 'Resume run for viewers' : 'Pause run for viewers'}
+            aria-pressed={isPaused}
+          >
+            {isPaused ? <Play size={24} aria-hidden="true" /> : <Pause size={24} aria-hidden="true" />}
+          </button>
+          <span style={controlRailStyles.caption} aria-hidden="true">{isPaused ? 'Resume' : 'Pause'}</span>
+        </div>
 
-        <HoldToConfirmButton
-          label="Emergency stop: hold for 1.5 seconds to end the run and tell viewers Santa has been called away"
-          onConfirm={handleEmergencyStop}
-          style={{ ...controlRailStyles.button, ...controlRailStyles.emergency }}
-        >
-          <OctagonAlert size={24} aria-hidden="true" />
-        </HoldToConfirmButton>
+        <div style={{ ...controlRailStyles.item, marginTop: '1.25rem' }}>
+          <HoldToConfirmButton
+            label="Emergency stop: hold for 1.5 seconds to end the run and tell viewers Santa has been called away"
+            onConfirm={handleEmergencyStop}
+            style={{ ...controlRailStyles.button, ...controlRailStyles.emergency }}
+          >
+            <OctagonAlert size={24} aria-hidden="true" />
+          </HoldToConfirmButton>
+          <span style={controlRailStyles.caption} aria-hidden="true">Hold: end</span>
+        </div>
       </div>
 
       {/* Paused indicator for the operator, so it's obvious viewers see a hold. */}
@@ -680,9 +692,23 @@ const controlRailStyles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: '0.75rem',
   },
+  // Each control has a visible caption underneath, so nobody has to guess
+  // what an unlabelled circle does on the move.
+  item: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '0.25rem',
+  },
+  caption: {
+    fontSize: '0.75rem',
+    fontWeight: 700,
+    color: 'white',
+    textShadow: '0 1px 3px rgba(0,0,0,0.7)',
+    whiteSpace: 'nowrap',
+  },
   // Emergency stop sits apart from pause so a thumb can't hit it by mistake.
   emergency: {
-    marginTop: '1.25rem',
     backgroundColor: 'var(--santa-red)',
     color: 'white',
   },
