@@ -34,8 +34,7 @@ const isAllowedOrigin = (origin: string | undefined): boolean => !!origin && ALL
  * to (grepped from src/): Mapbox GL JS (api.mapbox.com, plus its telemetry
  * sibling events.mapbox.com; mapbox-gl also spins up parsing workers from
  * blob: URLs, hence worker-src/child-src), Google Fonts (stylesheet +
- * font files), Geoscience Australia's fire-station lookup
- * (services.ga.gov.au), and Station Manager (SUITE_AUTH_URL —
+ * font files), and Station Manager (SUITE_AUTH_URL —
  * read live so this tracks whatever the deployment is actually configured
  * to call, including through the santa.stationkit.com.au domain move).
  * 'unsafe-inline' on style-src is a deliberate, common tradeoff: this is a
@@ -71,7 +70,7 @@ function buildCsp(): string {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://api.mapbox.com",
-    `connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://services.ga.gov.au https://${suiteAuthHost}`,
+    `connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://${suiteAuthHost}`,
     "worker-src 'self' blob:",
     "child-src blob:",
     "manifest-src 'self'",
