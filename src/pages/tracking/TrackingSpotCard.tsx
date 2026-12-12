@@ -63,8 +63,8 @@ export function TrackingSpotCard({
                   height: '28px',
                   border: 'none',
                   borderRadius: '50%',
-                  background: 'var(--neutral-100)',
-                  color: 'var(--neutral-700)',
+                  background: 'var(--bg-card, var(--neutral-100))',
+                  color: 'var(--text-secondary, var(--neutral-700))',
                   cursor: 'pointer',
                   fontSize: '0.875rem',
                   fontWeight: 700,
@@ -86,7 +86,7 @@ export function TrackingSpotCard({
                   paddingTop: '0.55rem',
                   borderTop: '1px solid rgba(67, 160, 71, 0.25)',
                   fontSize: '0.8rem',
-                  color: 'var(--neutral-800)',
+                  color: 'var(--text-primary, var(--neutral-800))',
                   cursor: 'pointer',
                 }}
               >
@@ -117,7 +117,7 @@ export function TrackingSpotCard({
               border: '2px solid var(--christmas-green)',
               borderRadius: 'var(--border-radius-xs)',
               background: 'var(--surface-raised)',
-              color: 'var(--christmas-green)',
+              color: 'var(--christmas-green-text, var(--christmas-green))',
               cursor: pinBusy ? 'wait' : 'pointer',
               fontWeight: 700,
               fontSize: '0.9rem',
@@ -128,7 +128,7 @@ export function TrackingSpotCard({
           </button>
         )}
         {pinError && (
-          <p role="alert" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--fire-red)', fontWeight: 600 }}>
+          <p role="alert" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--santa-red-text, var(--fire-red))', fontWeight: 600 }}>
             {pinError}
           </p>
         )}

@@ -10,12 +10,12 @@ export function TrackingLoadingScreen() {
         justifyContent: 'center',
         alignItems: 'center',
         height: '100vh',
-        backgroundColor: 'var(--paper)',
+        backgroundColor: 'var(--bg-primary, var(--paper))',
       }}
     >
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontSize: '64px', marginBottom: '1rem' }}>🎅</div>
-        <p style={{ fontSize: '1.25rem', color: '#616161' }}>Loading Santa's route...</p>
+        <p style={{ fontSize: '1.25rem', color: 'var(--text-secondary, #616161)' }}>Loading Santa's route...</p>
       </div>
     </div>
   );
@@ -32,16 +32,16 @@ export function TrackingNotFoundScreen() {
         alignItems: 'center',
         minHeight: '100vh',
         padding: '2rem',
-        backgroundColor: 'var(--paper)',
+        backgroundColor: 'var(--bg-primary, var(--paper))',
         textAlign: 'center',
       }}
     >
       <SEO title="Santa run not found" />
       <div style={{ fontSize: '64px', marginBottom: '1rem' }}>🎅</div>
-      <h1 style={{ color: 'var(--fire-red)', marginBottom: '0.75rem' }}>
+      <h1 style={{ color: 'var(--santa-red-text, var(--fire-red))', marginBottom: '0.75rem' }}>
         We couldn&apos;t find that Santa run
       </h1>
-      <p style={{ color: 'var(--neutral-700)', maxWidth: '420px', lineHeight: 1.6 }}>
+      <p style={{ color: 'var(--text-secondary, var(--neutral-700))', maxWidth: '420px', lineHeight: 1.6 }}>
         The link may be out of date, or the run hasn&apos;t been published yet.
         Check with your local brigade, or find them below to see their latest runs.
       </p>
@@ -63,8 +63,8 @@ export function TrackingNotFoundScreen() {
           to="/"
           style={{
             padding: '0.75rem 1.5rem',
-            background: 'white',
-            color: 'var(--fire-red)',
+            background: 'var(--surface-raised)',
+            color: 'var(--santa-red-text, var(--fire-red))',
             textDecoration: 'none',
             borderRadius: 'var(--border-radius-sm)',
             fontWeight: 600,

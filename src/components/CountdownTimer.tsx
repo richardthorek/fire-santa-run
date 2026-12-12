@@ -80,7 +80,7 @@ export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onS
           margin: 0,
           fontSize: '1rem',
           fontWeight: 700,
-          color: 'var(--santa-red)',
+          color: 'var(--santa-red-text, var(--santa-red))',
           fontFamily: 'var(--font-heading)',
         }}
       >
@@ -121,7 +121,7 @@ export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onS
                   fontFamily: 'var(--font-heading)',
                   fontWeight: 900,
                   fontSize: 'clamp(1.5rem, 5vw, 2.25rem)',
-                  color: 'var(--santa-red)',
+                  color: 'var(--santa-red-text, var(--santa-red))',
                   lineHeight: 1,
                   minWidth: '2.5ch',
                   display: 'inline-block',
@@ -154,7 +154,7 @@ export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onS
                   fontFamily: 'var(--font-heading)',
                   fontWeight: 900,
                   fontSize: 'clamp(1.5rem, 5vw, 2.25rem)',
-                  color: 'var(--santa-red)',
+                  color: 'var(--santa-red-text, var(--santa-red))',
                   lineHeight: 1,
                   opacity: 0.5,
                   alignSelf: 'flex-start',
@@ -173,7 +173,7 @@ export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onS
         style={{
           margin: 0,
           fontSize: '0.875rem',
-          color: 'var(--neutral-700)',
+          color: 'var(--text-secondary, var(--neutral-700))',
           fontFamily: 'var(--font-body)',
         }}
       >
@@ -195,7 +195,7 @@ export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onS
             margin: 0,
             fontSize: '0.875rem',
             fontWeight: 600,
-            color: 'var(--neutral-800)',
+            color: 'var(--text-primary, var(--neutral-800))',
             fontFamily: 'var(--font-body)',
           }}
         >

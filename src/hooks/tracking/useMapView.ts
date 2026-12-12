@@ -70,7 +70,7 @@ export function useMapView(route: Route | null) {
         el.style.height = '36px';
         el.style.borderRadius = '50%';
         el.style.backgroundColor = waypoint.isCompleted ? 'var(--christmas-green)' : 'var(--summer-gold)';
-        el.style.color = 'white';
+        el.style.color = 'var(--summer-gold-ink)'; // white was 2:1 on gold
         el.style.display = 'flex';
         el.style.alignItems = 'center';
         el.style.justifyContent = 'center';
@@ -91,9 +91,9 @@ export function useMapView(route: Route | null) {
               className: 'festive-popup',
             }).setHTML(
               `<div style="padding: 0.75rem; font-family: var(--font-body);">
-                <strong style="color: var(--fire-red); font-size: 1rem;">${stopName}</strong>
+                <strong style="color: #D8232A; font-size: 1rem;">${stopName}</strong>
                 ${stopAddress ? `<br/><small style="color: var(--neutral-700);">${stopAddress}</small>` : ''}
-                ${waypoint.isCompleted ? '<br/><span style="color: var(--christmas-green); font-weight: 600;">✓ Completed</span>' : ''}
+                ${waypoint.isCompleted ? '<br/><span style="color: var(--christmas-green-dark); font-weight: 600;">✓ Completed</span>' : ''}
               </div>`
             )
           )

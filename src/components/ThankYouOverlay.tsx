@@ -259,7 +259,8 @@ export function ThankYouOverlay({ route, onClose }: ThankYouOverlayProps) {
             textAlign: 'left',
           }}
         >
-          <p style={{ margin: 0, fontWeight: 600, color: 'var(--neutral-900)', fontSize: '0.9rem' }}>
+          {/* The card is always white, so its ink is fixed too: --neutral-900 turns light under the tracker's dark theme. */}
+          <p style={{ margin: 0, fontWeight: 600, color: '#0C1220', fontSize: '0.9rem' }}>
             🗺️ {route.name}
           </p>
           {route.date && (
