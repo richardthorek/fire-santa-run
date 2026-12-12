@@ -10,7 +10,6 @@
     "dev": "concurrently \"npm:dev:storage\" \"npm:dev:server\" \"npm:dev:client\"",
     "dev:storage": "azurite-table --silent --skipApiVersionCheck",
     "dev:server": "cd server && DEV_MODE=true npm run dev",
-    "dev:e2e": "concurrently \"npm:dev:storage\" \"npm:dev:server\" \"npm:dev:client\"",
     "dev:client": "vite",
     "setup": "npm install && (cd server && npm install)",
     "build": "tsc -b && vite build",
@@ -26,7 +25,7 @@
     "test:load": "node scripts/load-test.js",
     "test:mobile-guide": "node scripts/mobile-testing-guide.js",
     "report:upcoming-runs": "node scripts/upcoming-runs-report.js",
-    "audit:a11y": "npm run test:a11y && echo '✅ Accessibility tests passed'",
+    "audit:a11y": "npm run test:a11y",
     "audit:lighthouse": "node scripts/lighthouse-audit.js",
     "audit:perf": "npm run build && concurrently --kill-others --success first \"npm run preview\" \"node scripts/lighthouse-audit.js\""
   },
