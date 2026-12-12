@@ -7,9 +7,9 @@
 	"features": {
 		"ghcr.io/devcontainers/features/azure-cli:1": {},
 		"ghcr.io/devcontainers/features/github-cli:1": {},
-		// Base image has no Node; package.json requires >=22.
+		// Base image has no Node; package.json requires >=22.23.4.
 		"ghcr.io/devcontainers/features/node:1": {
-			"version": "22"
+			"version": "22.23.4"
 		},
 		// Claude Code CLI, so a rebuilt container has it out of the box.
 		"ghcr.io/anthropics/devcontainer-features/claude-code:1": {},

@@ -9,7 +9,8 @@
  * `npx web-push generate-vapid-keys`).
  */
 
-import webpush from 'web-push';
+// web-push v4 is ESM-only with named exports (no default export).
+import * as webpush from 'web-push';
 import { createHash } from 'node:crypto';
 import { getTableClient, isDevMode } from './storage.js';
 
