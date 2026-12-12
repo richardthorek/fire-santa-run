@@ -117,13 +117,18 @@ describe('estimateMinutes', () => {
 
 describe('legStatusText', () => {
   it('never shows a distance, and only says off route when off the leg', () => {
-    const statuses: NavigationLegStatus[] = ['on-route', 'off-route', 'rerouting', 'loading', 'finished'];
+    const statuses: NavigationLegStatus[] = ['on-route', 'off-route', 'rerouting', 'loading', 'straight-line', 'finished'];
     for (const status of statuses) {
       expect(legStatusText(status, 'Oak St')).not.toMatch(/\d/);
     }
     expect(legStatusText('on-route', 'Oak St')).toBe('On route to Oak St');
     expect(legStatusText('off-route', 'Oak St')).toMatch(/^Off route/);
     expect(legStatusText('on-route', 'Oak St')).not.toMatch(/off route/i);
+  });
+
+  it('says "Head to X (straight line)", never "On route", when the leg could not be fetched', () => {
+    expect(legStatusText('straight-line', 'Oak St')).toBe('Head to Oak St (straight line)');
+    expect(legStatusText('straight-line', 'Oak St')).not.toMatch(/on route/i);
   });
 });
 

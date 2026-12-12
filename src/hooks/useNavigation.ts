@@ -116,6 +116,8 @@ export interface NavigationState {
   /** A leg is being requested for the current stop. */
   isLoadingLeg: boolean;
   hasLeg: boolean;
+  /** The last leg request for the current stop failed; showing straight-line guidance until a retry works. */
+  legFailed: boolean;
   completedWaypointIds: string[];
   skippedWaypointIds: string[];
   rerouteCount: number;
@@ -164,6 +166,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   const [isNavigating, setIsNavigating] = useState(() => route.status === 'active');
   const [isRerouting, setIsRerouting] = useState(false);
   const [isLoadingLeg, setIsLoadingLeg] = useState(false);
+  const [legFailed, setLegFailed] = useState(false);
   // Seeded from stops already done (resuming after a reload mid-run).
   const [completedWaypointIds, setCompletedWaypointIds] = useState<string[]>(
     () => route.waypoints.filter(wp => wp.isCompleted).map(wp => wp.id),
@@ -317,6 +320,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       isRerouting,
       isLoadingLeg,
       hasLeg: activeLeg !== null,
+      legFailed: legFailed && activeLeg === null,
       completedWaypointIds,
       skippedWaypointIds,
       rerouteCount,
@@ -390,7 +394,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       thenManeuverType: then?.maneuver.type,
       thenManeuverModifier: then?.maneuver.modifier,
     };
-  }, [isNavigating, position, updatedRoute, currentStop, currentStopIndex, activeLeg, match, isRerouting, isLoadingLeg, completedWaypointIds, skippedWaypointIds, rerouteCount, plannedArrivals, isOffRouteDebounced]);
+  }, [isNavigating, position, updatedRoute, currentStop, currentStopIndex, activeLeg, match, isRerouting, isLoadingLeg, legFailed, completedWaypointIds, skippedWaypointIds, rerouteCount, plannedArrivals, isOffRouteDebounced]);
 
   /** Request the leg from `origin` to `stop`. */
   const requestLeg = useCallback(async (
@@ -421,6 +425,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       if (seq !== legSeqRef.current || finishedIdsRef.current.has(stop.id)) return; // superseded
 
       legFailureRef.current = null;
+      setLegFailed(false);
       legOriginRef.current = origin.coordinates;
       lastAlongRouteDistanceRef.current = null;
       offRouteConsecutiveRef.current = 0;
@@ -461,6 +466,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       if (seq !== legSeqRef.current) return;
       console.error('Could not get directions for the next leg:', error);
       legFailureRef.current = { stopId: stop.id, at: Date.now() };
+      setLegFailed(true);
       if (reason === 'start' && voiceEnabledRef.current) speak(`Navigation started. Head to ${name}`);
     } finally {
       if (seq === legSeqRef.current) {
@@ -527,6 +533,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     if (kind === 'skipped') setSkippedWaypointIds(prev => [...prev, waypointId]);
     // The next leg is requested by the effect above on the next render.
     setLeg(null);
+    setLegFailed(false);
     setIsOffRouteDebounced(false);
     offRouteConsecutiveRef.current = 0;
     offRouteSinceRef.current = null;

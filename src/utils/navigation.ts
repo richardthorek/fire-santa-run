@@ -20,7 +20,7 @@ export const ARRIVAL_RADIUS_M = 75;
 export const ARRIVAL_HINT = `Get within ${ARRIVAL_RADIUS_M} m of the stop`;
 
 /** Where the truck stands relative to the current leg, for the header. */
-export type NavigationLegStatus = 'on-route' | 'off-route' | 'rerouting' | 'loading' | 'finished';
+export type NavigationLegStatus = 'on-route' | 'off-route' | 'rerouting' | 'loading' | 'straight-line' | 'finished';
 
 /** Text for the status line. Never contains a distance. */
 export function legStatusText(status: NavigationLegStatus, stopName: string | null): string {
@@ -31,6 +31,9 @@ export function legStatusText(status: NavigationLegStatus, stopName: string | nu
       return stopName ? `Rerouting to ${stopName}` : 'Rerouting';
     case 'loading':
       return 'Getting directions';
+    case 'straight-line':
+      // No directions for this leg (the request failed): never claim "On route".
+      return stopName ? `Head to ${stopName} (straight line)` : 'Head to the next stop (straight line)';
     case 'finished':
       return 'All stops done';
     default:

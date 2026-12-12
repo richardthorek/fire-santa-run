@@ -477,6 +477,8 @@ describe('useNavigation: off route, measured against the current leg', () => {
     expect(mockGetDirections).toHaveBeenCalledTimes(1);
     expect(result.current.leg).toBeNull();
     expect(result.current.navigationState.isLoadingLeg).toBe(false);
+    // Flagged so the header says "straight line", not "On route".
+    expect(result.current.navigationState.legFailed).toBe(true);
 
     // Not straight away...
     await tick(rerender, NORTH);
@@ -489,6 +491,7 @@ describe('useNavigation: off route, measured against the current leg', () => {
     await tick(rerender, NORTH);
     expect(mockGetDirections).toHaveBeenCalledTimes(2);
     expect(result.current.leg?.stopId).toBe('wp-0');
+    expect(result.current.navigationState.legFailed).toBe(false);
   });
 
   it('clears as soon as a fix comes back near the leg', async () => {

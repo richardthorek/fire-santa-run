@@ -353,7 +353,9 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
         ? 'off-route'
         : !navigationState.hasLeg && navigationState.isLoadingLeg
           ? 'loading'
-          : 'on-route';
+          : !navigationState.hasLeg && navigationState.legFailed
+            ? 'straight-line'
+            : 'on-route';
   const currentStopName = navigationState.nextWaypoint
     ? stopDisplayName(navigationState.nextWaypoint, navigationState.nextWaypointNumber ?? undefined)
     : null;
