@@ -76,7 +76,7 @@ jobs:
       iac-changed: ${{ steps.detect.outputs.iac-changed }}
       code-changed: ${{ steps.detect.outputs.code-changed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -136,10 +136,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22.23.4'
           cache: 'npm'
@@ -172,10 +172,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22.23.4'
           cache: 'npm'
@@ -195,7 +195,7 @@ jobs:
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-report
           path: playwright-report/
@@ -207,9 +207,12 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────
   # FREEZE CHECK: every Santa run happens on a December evening, and production
   # is a single realtime replica — a revision cutover drops every live viewer's
-  # WebSocket. So during December, block auto-deploy on push. Override with a
-  # '[deploy-anyway]' commit, a workflow_dispatch force_deploy=true run, or repo
-  # variable DEPLOY_FREEZE_OVERRIDE=true.
+  # WebSocket. So during December, block auto-deploy on push. Override ONLY via
+  # a deliberate action by someone with write/admin access: a workflow_dispatch
+  # run with force_deploy=true, or repo variable DEPLOY_FREEZE_OVERRIDE=true.
+  # A commit-message marker is deliberately NOT honoured — anyone who can land
+  # a commit on main (incl. a squash-merged PR title/body) could otherwise
+  # unlock production during live runs without a separate, auditable step.
   # ─────────────────────────────────────────────────────────────────────────
   freeze-check:
     runs-on: ubuntu-latest
@@ -219,28 +222,25 @@ jobs:
     steps:
       - name: Evaluate freeze window
         id: check
-        # Pass the commit message through the environment, never inline `${{ }}`
-        # into the script: a squash-merged dependabot PR carries the whole
-        # grouped changelog (backticks, `$`, HTML, unbalanced parens) as its
-        # message, which broke the inline form with a bash syntax error and
-        # skipped the deploy. `env` values are not shell-evaluated.
+        # Pass inputs through the environment, never inline `${{ }}` into the
+        # script — `env` values are not shell-evaluated.
         env:
+          EVENT_NAME: ${{ github.event_name }}
           FORCE_DEPLOY: ${{ github.event.inputs.force_deploy }}
           FREEZE_OVERRIDE: ${{ vars.DEPLOY_FREEZE_OVERRIDE }}
-          HEAD_COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           MONTH=$(date -u +%m)
           OVERRIDE="false"
-          [[ "$FORCE_DEPLOY" == "true" ]] && OVERRIDE="true"
-          [[ "$FREEZE_OVERRIDE" == "true" ]] && OVERRIDE="true"
-          if printf '%s' "$HEAD_COMMIT_MSG" | grep -qF '[deploy-anyway]'; then OVERRIDE="true"; fi
+          # force_deploy only exists on workflow_dispatch; gate on the event too.
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$FORCE_DEPLOY" == "true" ]]; then OVERRIDE="true"; fi
+          if [[ "$FREEZE_OVERRIDE" == "true" ]]; then OVERRIDE="true"; fi
 
           FROZEN="false"
           if [[ "$MONTH" == "12" && "$OVERRIDE" != "true" ]]; then FROZEN="true"; fi
           echo "frozen=$FROZEN" >> "$GITHUB_OUTPUT"
 
           if [[ "$FROZEN" == "true" ]]; then
-            echo "::warning::December deploy freeze active — skipping deploy to protect live Santa runs (single-replica realtime hub). Override with a '[deploy-anyway]' commit, workflow_dispatch force_deploy=true, or repo variable DEPLOY_FREEZE_OVERRIDE=true."
+            echo "::warning::December deploy freeze active — skipping deploy to protect live Santa runs (single-replica realtime hub). Override with a workflow_dispatch run (force_deploy=true) or repo variable DEPLOY_FREEZE_OVERRIDE=true. Commit-message markers are not honoured."
           else
             echo "Deploy freeze not active (month=$MONTH, override=$OVERRIDE)."
           fi
@@ -273,7 +273,7 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # ── Step 1: Validate Azure OIDC credentials (fail fast) ──────────────
       - name: Validate Azure configuration
@@ -291,7 +291,7 @@ jobs:
 
       # ── Step 2: Single Azure login (reused for all Azure operations) ────
       - name: Azure login (OIDC)
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -324,18 +324,18 @@ jobs:
 
       # ── Step 4: Build and push Docker image ─────────────────────────────
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build and push Docker image
         if: env.CODE_CHANGED == 'true'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           push: true
