@@ -106,53 +106,94 @@ export function NavigationPanel({
 
   return (
     <div style={styles.panel}>
-      {/* (a) Turn-by-turn directions for the current leg. */}
-      <section aria-label="Directions" style={styles.directions}>
-        <div style={styles.directionsRow}>
-          <div style={styles.iconBox}>
-            <ManeuverIcon type={maneuverType} modifier={maneuverModifier} size={32} />
+      {/* Directions, destination and status scroll (or shrink) when the panel
+          is short, so Done and Skip below always stay on screen. */}
+      <div data-testid="nav-panel-scroll" style={styles.scrollArea}>
+        {/* (a) Turn-by-turn directions for the current leg. */}
+        <section aria-label="Directions" style={styles.directions}>
+          <div style={styles.directionsRow}>
+            <div style={styles.iconBox}>
+              <ManeuverIcon type={maneuverType} modifier={maneuverModifier} size={32} />
+            </div>
+            <div role="status" aria-live="polite" style={{ flex: 1, minWidth: 0 }}>
+              {instructionKind === 'step' && (
+                <div style={styles.distance}>In {formatDistance(distanceToManeuver)}</div>
+              )}
+              <div style={styles.instruction}>{instruction || `Head to ${stopName}`}</div>
+              {isLoadingLeg && (
+                <div style={styles.muted}>Getting directions…</div>
+              )}
+            </div>
           </div>
-          <div role="status" aria-live="polite" style={{ flex: 1, minWidth: 0 }}>
-            {instructionKind === 'step' && (
-              <div style={styles.distance}>In {formatDistance(distanceToManeuver)}</div>
-            )}
-            <div style={styles.instruction}>{instruction || `Head to ${stopName}`}</div>
-            {isLoadingLeg && (
-              <div style={styles.muted}>Getting directions…</div>
-            )}
-          </div>
-        </div>
-        {thenInstruction && (
-          <div style={styles.thenRow}>
-            <span style={styles.thenLabel}>Then</span>
-            <span aria-hidden="true" style={styles.thenIcon}>
-              <ManeuverIcon type={thenManeuverType ?? 'continue'} modifier={thenManeuverModifier} size={18} />
-            </span>
-            <span style={styles.thenText}>{thenInstruction}</span>
-          </div>
-        )}
-      </section>
-
-      {/* (b) Next destination. */}
-      <section aria-label="Next destination" style={styles.destination}>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={styles.kicker}>
-            STOP {nextWaypointNumber ?? '–'} OF {totalWaypoints}
-          </div>
-          <div style={styles.stopName}>{stopName}</div>
-        </div>
-        <div style={styles.destinationStats}>
-          <div style={{ fontWeight: 800 }}>{formatDistance(distanceToWaypoint)}</div>
-          {minutesToWaypoint !== null && (
-            <div style={styles.muted}>
-              {minutesToWaypoint < 1 ? '<1 min' : `${minutesToWaypoint} min`}
-              {eta ? ` · ${eta}` : ''}
+          {thenInstruction && (
+            <div style={styles.thenRow}>
+              <span style={styles.thenLabel}>Then</span>
+              <span aria-hidden="true" style={styles.thenIcon}>
+                <ManeuverIcon type={thenManeuverType ?? 'continue'} modifier={thenManeuverModifier} size={18} />
+              </span>
+              <span style={styles.thenText}>{thenInstruction}</span>
             </div>
           )}
-        </div>
-      </section>
+        </section>
 
-      {/* Skip undo notice: the skip only happens once this goes away. */}
+        {/* (b) Next destination. */}
+        <section aria-label="Next destination" style={styles.destination}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={styles.kicker}>
+              STOP {nextWaypointNumber ?? '–'} OF {totalWaypoints}
+            </div>
+            <div style={styles.stopName}>{stopName}</div>
+          </div>
+          <div style={styles.destinationStats}>
+            <div style={{ fontWeight: 800 }}>{formatDistance(distanceToWaypoint)}</div>
+            {minutesToWaypoint !== null && (
+              <div style={styles.muted}>
+                {minutesToWaypoint < 1 ? '<1 min' : `${minutesToWaypoint} min`}
+                {eta ? ` · ${eta}` : ''}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Secondary row: progress, live counts, the full stop list. */}
+        <div style={styles.secondary}>
+          <span>
+            {completedWaypoints}/{totalWaypoints} done
+          </span>
+          {scheduleVarianceMinutes !== null && (
+            <span
+              style={{
+                color:
+                  scheduleVarianceMinutes === 0
+                    ? NIGHT.text
+                    : scheduleVarianceMinutes > 0
+                      ? NIGHT.accentGreen
+                      : NIGHT.accentRed,
+              }}
+            >
+              {scheduleVarianceMinutes === 0
+                ? 'On time'
+                : `${Math.abs(scheduleVarianceMinutes)} min ${scheduleVarianceMinutes > 0 ? 'ahead' : 'behind'}`}
+            </span>
+          )}
+          {rerouteCount > 0 && (
+            <span style={{ color: NIGHT.accentAmber }}>
+              {rerouteCount} reroute{rerouteCount === 1 ? '' : 's'}
+            </span>
+          )}
+          {viewerCount !== null && viewerCount > 0 && (
+            <span style={{ color: NIGHT.accentGreen }}>{viewerCount} watching</span>
+          )}
+          {waitingCount !== null && waitingCount > 0 && (
+            <span style={{ color: NIGHT.accentAmber }}>{waitingCount} waiting</span>
+          )}
+          <button type="button" onClick={onShowAllStops} style={styles.linkButton}>
+            All stops
+          </button>
+        </div>
+      </div>
+
+      {/* Skip undo notice: the skip only happens once this goes away. Pinned. */}
       {skipPending && (
         <div role="status" aria-live="polite" style={styles.undo}>
           <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>Skipping {pendingSkipName}</span>
@@ -162,8 +203,8 @@ export function NavigationPanel({
         </div>
       )}
 
-      {/* (c) Done (primary) and Skip. */}
-      <div style={styles.actions}>
+      {/* (c) Done (primary) and Skip, pinned to the bottom of the panel. */}
+      <div data-testid="nav-panel-actions" style={styles.actions}>
         <button
           type="button"
           onClick={onSkip}
@@ -196,43 +237,6 @@ export function NavigationPanel({
           {!canCompleteWaypoint && <span style={styles.doneHint}>{ARRIVAL_HINT}</span>}
         </button>
       </div>
-
-      {/* Secondary row: progress, live counts, the full stop list. */}
-      <div style={styles.secondary}>
-        <span>
-          {completedWaypoints}/{totalWaypoints} done
-        </span>
-        {scheduleVarianceMinutes !== null && (
-          <span
-            style={{
-              color:
-                scheduleVarianceMinutes === 0
-                  ? NIGHT.text
-                  : scheduleVarianceMinutes > 0
-                    ? NIGHT.accentGreen
-                    : NIGHT.accentRed,
-            }}
-          >
-            {scheduleVarianceMinutes === 0
-              ? 'On time'
-              : `${Math.abs(scheduleVarianceMinutes)} min ${scheduleVarianceMinutes > 0 ? 'ahead' : 'behind'}`}
-          </span>
-        )}
-        {rerouteCount > 0 && (
-          <span style={{ color: NIGHT.accentAmber }}>
-            {rerouteCount} reroute{rerouteCount === 1 ? '' : 's'}
-          </span>
-        )}
-        {viewerCount !== null && viewerCount > 0 && (
-          <span style={{ color: NIGHT.accentGreen }}>{viewerCount} watching</span>
-        )}
-        {waitingCount !== null && waitingCount > 0 && (
-          <span style={{ color: NIGHT.accentAmber }}>{waitingCount} waiting</span>
-        )}
-        <button type="button" onClick={onShowAllStops} style={styles.linkButton}>
-          All stops
-        </button>
-      </div>
     </div>
   );
 }
@@ -246,6 +250,21 @@ const styles: Record<string, React.CSSProperties> = {
     boxShadow: '0 -4px 16px rgba(0,0,0,0.45)',
     borderTop: `1px solid ${NIGHT.border}`,
     borderRadius: '16px 16px 0 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.625rem',
+    // Fill at most the height the navigator gives the panel; only the
+    // scroll area inside gives way, never the Done / Skip row.
+    maxHeight: '100%',
+    minHeight: 0,
+    boxSizing: 'border-box',
+    overflow: 'hidden',
+  },
+  scrollArea: {
+    flex: '1 1 auto',
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
     display: 'flex',
     flexDirection: 'column',
     gap: '0.625rem',
@@ -336,6 +355,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontVariantNumeric: 'tabular-nums',
   },
   undo: {
+    flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -360,6 +380,7 @@ const styles: Record<string, React.CSSProperties> = {
     minHeight: TOUCH_TARGET.recommended,
   },
   actions: {
+    flexShrink: 0,
     display: 'flex',
     gap: '0.625rem',
   },

@@ -2,14 +2,20 @@
  * Layout rules for the in-truck navigator on a phone.
  *
  * The map fills the screen; the compact header sits over its top edge and the
- * driving panel over its bottom edge. The panel may take at most half the
- * screen, so the map always keeps at least half of the visible height. The
- * camera is padded by the measured header and panel so the truck is centred
- * in the part of the map that is actually visible.
+ * driving panel over its bottom edge. The header and the panel together may
+ * cover at most half the screen (the panel alone never more than half), so the
+ * map always keeps at least half of the visible height, as long as the panel
+ * still has room for the Done / Skip row (PANEL_MIN_HEIGHT). The camera is
+ * padded by the measured header and panel so the truck is centred in the part
+ * of the map that is actually visible.
  */
 
 /** Largest share of the screen height the driving panel may cover. */
 export const NAV_PANEL_MAX_SHARE = 0.5;
+
+/** The panel is never squeezed below this (px): room for the pinned Done /
+ *  Skip row (56px), the panel padding and a line of directions. */
+export const PANEL_MIN_HEIGHT = 150;
 
 /** Gap between an overlay's edge and the camera's focus area. */
 const CAMERA_GAP = 8;
@@ -18,15 +24,22 @@ const CAMERA_SIDE = 24;
 export interface NavigatorLayout {
   /** Max height of the driving panel, in px. */
   panelMaxHeight: number;
-  /** Height of map always left uncovered by the panel, in px. */
+  /** Height of map always left uncovered by the header and panel, in px. */
   mapMinVisibleHeight: number;
 }
 
-/** Panel cap and the map height it guarantees for a given screen height. */
-export function getNavigatorLayout(viewportHeight: number): NavigatorLayout {
+/**
+ * Panel cap and the map height it guarantees for a given screen height and
+ * measured header bottom (px from the top of the screen; null before it is
+ * measured counts as zero). The header counts against the half of the screen
+ * the overlays may cover.
+ */
+export function getNavigatorLayout(viewportHeight: number, headerBottom: number | null = null): NavigatorLayout {
   const h = Math.max(0, viewportHeight);
-  const panelMaxHeight = Math.floor(h * NAV_PANEL_MAX_SHARE);
-  return { panelMaxHeight, mapMinVisibleHeight: h - panelMaxHeight };
+  const header = Math.max(0, headerBottom ?? 0);
+  const half = Math.floor(h * NAV_PANEL_MAX_SHARE);
+  const panelMaxHeight = Math.min(half, Math.max(PANEL_MIN_HEIGHT, half - header));
+  return { panelMaxHeight, mapMinVisibleHeight: h - header - panelMaxHeight };
 }
 
 export interface CameraPadding {

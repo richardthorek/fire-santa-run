@@ -325,14 +325,16 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   }, [dialog, handleStopNavigation]);
 
   // Layout: the map fills the screen; the compact header sits over its top
-  // and the driving panel over its bottom, capped at half the screen so the
-  // map always keeps at least half. The camera is padded by both, measured.
+  // and the driving panel over its bottom. Header and panel together cover
+  // at most half the screen so the map always keeps at least half; the panel
+  // pins Done / Skip and lets its directions scroll. The camera is padded by
+  // both, measured.
   const viewportHeight = useViewportHeight();
-  const layout = getNavigatorLayout(viewportHeight);
   const [topOverlayEl, setTopOverlayEl] = useState<HTMLDivElement | null>(null);
   const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
   const headerBottom = useElementHeight(topOverlayEl, true);
   const panelHeight = useElementHeight(panelEl);
+  const layout = getNavigatorLayout(viewportHeight, headerBottom);
   const cameraPadding = useMemo(
     () => navCameraPadding(headerBottom, panelHeight, viewportHeight),
     [headerBottom, panelHeight, viewportHeight],
@@ -561,7 +563,7 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
         </div>
       )}
 
-      {/* Driving panel: at most half the screen, so the map keeps the rest. */}
+      {/* Driving panel: with the header, at most half the screen, so the map keeps the rest. */}
       <div
         ref={setPanelEl}
         data-testid="navigator-panel"
@@ -749,8 +751,10 @@ const overlayStyles: Record<string, React.CSSProperties> = {
     left: 0,
     right: 0,
     zIndex: Z_INDEX.floatingPanel,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
+    // The panel fills this box and scrolls inside, keeping Done / Skip pinned.
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
   },
 };
 

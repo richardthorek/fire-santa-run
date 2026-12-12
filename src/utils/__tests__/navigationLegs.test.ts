@@ -17,7 +17,7 @@ import {
   type NavigationLegStatus,
 } from '../navigation';
 import { formatBearingsParam } from '../mapbox';
-import { getNavigatorLayout, navCameraPadding, NAV_PANEL_MAX_SHARE } from '../navigatorLayout';
+import { getNavigatorLayout, navCameraPadding, NAV_PANEL_MAX_SHARE, PANEL_MIN_HEIGHT } from '../navigatorLayout';
 import type { NavigationStep, Waypoint } from '../../types';
 
 type LngLat = [number, number];
@@ -144,6 +144,21 @@ describe('navigator layout', () => {
     expect(layout.mapMinVisibleHeight).toBeGreaterThanOrEqual(height / 2);
     expect(layout.panelMaxHeight).toBeLessThanOrEqual(height * NAV_PANEL_MAX_SHARE);
     expect(layout.panelMaxHeight + layout.mapMinVisibleHeight).toBe(height);
+  });
+
+  it.each([550, 667, 812])('counts the header inside the half: map keeps at least half of a %ipx screen', (height) => {
+    const header = 70;
+    const layout = getNavigatorLayout(height, header);
+    expect(layout.panelMaxHeight).toBeLessThanOrEqual(height * NAV_PANEL_MAX_SHARE);
+    expect(layout.panelMaxHeight + header).toBeLessThanOrEqual(height / 2);
+    expect(layout.mapMinVisibleHeight).toBeGreaterThanOrEqual(height / 2);
+    // Still room for the pinned Done / Skip row.
+    expect(layout.panelMaxHeight).toBeGreaterThanOrEqual(PANEL_MIN_HEIGHT);
+  });
+
+  it('never squeezes the panel below the Done / Skip row, nor past half the screen', () => {
+    expect(getNavigatorLayout(550, 250).panelMaxHeight).toBe(PANEL_MIN_HEIGHT);
+    expect(getNavigatorLayout(250, 0).panelMaxHeight).toBe(125);
   });
 
   it('pads the camera by the measured header and panel, with no fixed offset', () => {

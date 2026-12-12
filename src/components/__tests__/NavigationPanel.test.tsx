@@ -80,6 +80,29 @@ describe('NavigationPanel', () => {
     expect(props.onSkip).toHaveBeenCalledTimes(1);
   });
 
+  it('pins Done and Skip below the scrolling directions, so they never scroll out of view', () => {
+    renderPanel({ canCompleteWaypoint: true, pendingSkipName: 'Elm St', onUndoSkip: vi.fn() });
+    const scroll = screen.getByTestId('nav-panel-scroll');
+    const actions = screen.getByTestId('nav-panel-actions');
+    // Directions, destination and status live in the scroll area...
+    expect(scroll.style.overflowY).toBe('auto');
+    expect(scroll.style.minHeight).toBe('0px');
+    expect(scroll.contains(screen.getByText('Turn left onto Pine St'))).toBe(true);
+    expect(scroll.contains(screen.getByRole('button', { name: 'All stops' }))).toBe(true);
+    // ...and Done / Skip (and the undo notice) sit outside it, at the bottom, never shrinking.
+    expect(scroll.contains(actions)).toBe(false);
+    expect(actions.parentElement).toBe(scroll.parentElement);
+    expect(actions.parentElement?.lastElementChild).toBe(actions);
+    expect(actions.style.flexShrink).toBe('0');
+    expect(scroll.contains(screen.getByRole('button', { name: 'Undo' }))).toBe(false);
+    expect(actions.contains(screen.getByRole('button', { name: 'Mark Oak St as done' }))).toBe(true);
+    expect(actions.contains(screen.getByRole('button', { name: 'Skip Oak St' }))).toBe(true);
+    // The panel itself never grows past the box the navigator gives it.
+    const panel = actions.parentElement as HTMLElement;
+    expect(panel.style.maxHeight).toBe('100%');
+    expect(panel.style.overflow).toBe('hidden');
+  });
+
   it('keeps the full stop list behind an "All stops" link', () => {
     const props = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'All stops' }));
