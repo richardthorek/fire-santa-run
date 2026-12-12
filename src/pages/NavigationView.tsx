@@ -16,7 +16,7 @@ import { OffRouteBanner } from '../components/OffRouteBanner';
 import { BroadcastHealthBanner } from '../components/BroadcastHealthBanner';
 import { clearStoredToken } from '../auth/suiteAuth';
 import { isNearWaypoint } from '../utils/navigation';
-import { TOUCH_TARGET, Z_INDEX } from '../utils/constants';
+import { COLORS, TOUCH_TARGET, Z_INDEX } from '../utils/constants';
 import { Moon, OctagonAlert, Pause, Play, Sun, Volume2, VolumeX } from 'lucide-react';
 import type { Route } from '../types';
 import type { RerouteUpdate } from '../hooks/useNavigation';
@@ -591,7 +591,7 @@ const screenStyles: Record<string, React.CSSProperties> = {
     border: 'none',
     borderRadius: 'var(--border-radius-md)',
     cursor: 'pointer',
-    background: 'linear-gradient(135deg, var(--christmas-green) 0%, var(--christmas-green-dark) 100%)',
+    background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, var(--christmas-green-dark) 100%)`,
     color: 'var(--snow)',
     boxShadow: 'var(--ui-shadow)',
     minHeight: TOUCH_TARGET.recommended,
@@ -652,7 +652,7 @@ const bannerStackStyles: Record<string, React.CSSProperties> = {
   },
   weakGpsStrip: {
     backgroundColor: 'var(--surface-warning)',
-    color: 'var(--text-warning-strong)',
+    color: COLORS.summerGoldText, // --text-warning-strong on --surface-warning is only 4.3:1
     padding: '0.5rem 0.875rem',
     borderRadius: 'var(--border-radius-sm)',
     fontSize: '0.8125rem',
@@ -704,6 +704,9 @@ const controlRailStyles: Record<string, React.CSSProperties> = {
     borderRadius: '50%',
     border: 'none',
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    // Explicit: the global `button` rule sets white text, which made these
+    // icons (stroke=currentColor) invisible on the white rail buttons.
+    color: 'var(--ink)',
     backdropFilter: 'blur(10px)',
     boxShadow: 'var(--ui-shadow)',
     cursor: 'pointer',

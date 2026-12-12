@@ -107,8 +107,13 @@ export function AddressSearch({
             outline: 'none',
             transition: 'border-color 0.2s',
           }}
-          onFocus={() => {
+          onFocus={(e) => {
+            // outline is suppressed above, so the border carries the focus state
+            e.currentTarget.style.borderColor = 'var(--fire-red)';
             if (results.length > 0) setIsOpen(true);
+          }}
+          onBlur={(e) => {
+            e.currentTarget.style.borderColor = '#e0e0e0';
           }}
         />
         
@@ -125,7 +130,7 @@ export function AddressSearch({
               border: 'none',
               cursor: 'pointer',
               fontSize: '1.25rem',
-              color: '#9e9e9e',
+              color: '#757575',
               padding: '0.25rem',
             }}
             title="Clear search"
@@ -141,7 +146,7 @@ export function AddressSearch({
             right: '0.5rem',
             top: '50%',
             transform: 'translateY(-50%)',
-            color: '#9e9e9e',
+            color: '#757575',
           }}>
             ⟳
           </div>
@@ -154,7 +159,7 @@ export function AddressSearch({
           padding: '0.75rem',
           marginTop: '0.5rem',
           backgroundColor: '#ffebee',
-          color: '#d32f2f',
+          color: '#B71C1C',
           borderRadius: '8px',
           fontSize: '0.875rem',
         }}>
@@ -186,6 +191,9 @@ export function AddressSearch({
                 padding: '0.75rem 1rem',
                 border: 'none',
                 backgroundColor: 'white',
+                // Explicit: the global `button` rule sets white text, which
+                // left the place name invisible on these white result rows.
+                color: 'var(--ink)',
                 textAlign: 'left',
                 cursor: 'pointer',
                 transition: 'background-color 0.2s',

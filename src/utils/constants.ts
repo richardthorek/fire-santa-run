@@ -78,6 +78,17 @@ export const COLORS = {
   sandBeige: '#FFECB3',
   sandLight: '#FFF9E6',
   
+  // WCAG AA text companions. The brand hues above are too light to carry
+  // text: white on summerGold is 1.9:1, on christmasGreen 3.3:1, on
+  // skyBlue 2.3:1, on oceanBlue 3.9:1. Use these whenever the colour is the
+  // TEXT on a light surface, or the FILL under white text.
+  summerGoldText: '#8A5D00', // gold text on white/sand — 5.8:1 (4.9:1 on sandBeige)
+  summerGoldInk: '#241A00', // text ON a summerGold fill — 8.8:1 (matches --summer-gold-ink)
+  christmasGreenText: '#2E7D32', // green text on white, or fill under white text — 5.1:1
+  christmasGreenDeep: '#1B5E20', // darker green gradient stop — 7.9:1 with white
+  oceanBlueText: '#0277BD', // blue fill under white text — 4.8:1
+  sunsetOrangeText: '#BF360C', // orange text on white — 5.6:1
+
   // Error
   error: '#D32F2F', // Use fire red for errors
   

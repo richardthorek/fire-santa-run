@@ -206,7 +206,13 @@ export function AnalyticsDashboard() {
                       cx="50%"
                       cy="50%"
                       labelLine={false}
-                      label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                      // Explicit dark label text: Recharts otherwise paints the
+                      // label in the slice colour (gold on white is 1.9:1).
+                      label={({ name, percent, x, y, textAnchor }) => (
+                        <text x={x} y={y} textAnchor={textAnchor} dominantBaseline="central" fill="#424242" fontSize={12}>
+                          {`${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                        </text>
+                      )}
                       outerRadius={100}
                       fill="#8884d8"
                       dataKey="value"
@@ -231,7 +237,7 @@ export function AnalyticsDashboard() {
                     <YAxis fontSize={12} />
                     <Tooltip />
                     <Legend />
-                    <Bar dataKey="viewers" fill="#43A047" />
+                    <Bar dataKey="viewers" fill="#2E7D32" />
                   </BarChart>
                 </ResponsiveContainer>
               </ChartCard>

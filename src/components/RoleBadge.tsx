@@ -24,7 +24,7 @@ export function RoleBadge({ role, size = 'medium' }: RoleBadgeProps) {
       },
       admin: {
         backgroundColor: COLORS.summerGold,
-        color: 'white',
+        color: COLORS.summerGoldInk, // white on summerGold is 1.9:1
         label: 'Admin',
       },
       viewer: {

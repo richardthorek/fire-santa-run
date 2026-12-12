@@ -415,7 +415,7 @@ export function BrigadeSettingsPage() {
                   padding: '0.25rem 0.7rem',
                   borderRadius: '999px',
                   background: santaRunEnabled ? 'rgba(67, 160, 71, 0.15)' : 'var(--neutral-100, #f0f0f0)',
-                  color: santaRunEnabled ? 'var(--christmas-green, #43A047)' : 'var(--neutral-700, #555)',
+                  color: santaRunEnabled ? 'var(--christmas-green-dark, #0B5C3B)' : 'var(--neutral-700, #555)',
                   fontWeight: 700,
                   fontSize: '0.85rem',
                 }}

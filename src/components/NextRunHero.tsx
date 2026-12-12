@@ -5,6 +5,7 @@ import type { Route } from '../types';
 import { CountdownTimer } from './CountdownTimer';
 import { getRunReadiness } from '../utils/routeHelpers';
 import { getApiAuthHeaders } from '../auth/apiToken';
+import { COLORS } from '../utils/constants';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
@@ -92,7 +93,7 @@ export function NextRunHero({ route }: NextRunHeroProps) {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--summer-gold-dark)' }}>
+          <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: COLORS.summerGoldText }}>
             Your next run
           </p>
           <h2 id="next-run-heading" style={{ margin: '0.25rem 0 0', fontFamily: 'var(--font-display)', fontSize: '1.5rem', overflowWrap: 'anywhere' }}>

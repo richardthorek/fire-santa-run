@@ -227,7 +227,7 @@ export function RoutePosterPage() {
           Free on any phone — no app, no sign-up. Watch the truck move street by street.
         </p>
 
-        <div style={{ marginTop: 'auto', paddingTop: '5mm', fontSize: '3.2mm', color: 'var(--neutral-500)' }}>
+        <div style={{ marginTop: 'auto', paddingTop: '5mm', fontSize: '3.2mm', color: 'var(--neutral-600)' }}>
           🎄 Powered by Fire Santa Run
         </div>
       </div>

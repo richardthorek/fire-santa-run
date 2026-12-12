@@ -158,7 +158,7 @@ export function TemplateLibrary(_props: TemplateLibraryProps) {
                 padding: '0.75rem 1rem',
                 marginBottom: '1rem',
                 backgroundColor: '#ffebee',
-                color: COLORS.fireRed,
+                color: COLORS.fireRedDark,
                 borderRadius: '8px',
                 fontSize: '0.875rem',
               }}
@@ -341,7 +341,7 @@ function TemplateCard({ template, isApplying, isDeleting, onApply, onDelete }: T
             padding: '0.6rem 0.75rem',
             background: isApplying
               ? COLORS.neutral200
-              : `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, #2e7d32 100%)`,
+              : `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
             color: isApplying ? COLORS.neutral700 : 'white',
             border: 'none',
             borderRadius: '8px',

@@ -119,7 +119,7 @@ export function ProfilePage() {
                     <button
                       onClick={handleSave}
                       disabled={isSaving}
-                      style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', fontWeight: 600, color: 'white', background: `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`, border: 'none', borderRadius: '8px', cursor: isSaving ? 'not-allowed' : 'pointer', opacity: isSaving ? 0.7 : 1 }}
+                      style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', fontWeight: 600, color: 'white', background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`, border: 'none', borderRadius: '8px', cursor: isSaving ? 'not-allowed' : 'pointer', opacity: isSaving ? 0.7 : 1 }}
                     >
                       {isSaving ? 'Saving...' : 'Save'}
                     </button>

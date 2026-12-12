@@ -207,7 +207,7 @@ export function ImportModal({ brigadeId, existingRoutes, onClose, onImport }: Im
                     )}
                   </div>
                   {candidate.issues.length > 0 && (
-                    <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem', fontSize: '0.8rem', color: '#B26A00' }}>
+                    <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem', fontSize: '0.8rem', color: COLORS.summerGoldText }}>
                       {candidate.issues.map((issue, j) => <li key={j}>{issue.message}</li>)}
                     </ul>
                   )}
@@ -234,7 +234,7 @@ export function ImportModal({ brigadeId, existingRoutes, onClose, onImport }: Im
                   flex: 1, padding: '0.875rem 1rem',
                   background: toImportCount === 0
                     ? COLORS.neutral200
-                    : `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`,
+                    : `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
                   color: toImportCount === 0 ? COLORS.neutral700 : 'white',
                   border: 'none', borderRadius: '12px', fontWeight: 600,
                   cursor: toImportCount === 0 ? 'not-allowed' : 'pointer',

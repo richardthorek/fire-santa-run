@@ -104,7 +104,7 @@ export function EntitlementGate({
           </Link>
         </div>
 
-        <p style={{ color: 'var(--neutral-500)', fontSize: '0.75rem', margin: '1.25rem 0 0' }}>
+        <p style={{ color: 'var(--neutral-600)', fontSize: '0.75rem', margin: '1.25rem 0 0' }}>
           Only an organisation owner or admin can change plan or billing.
         </p>
       </div>

@@ -376,9 +376,9 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               style={{
                 padding: '0.5rem 1rem',
                 background: showInfoPanel 
-                  ? `linear-gradient(135deg, ${COLORS.skyBlue} 0%, ${COLORS.oceanBlue} 100%)`
+                  ? `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`
                   : 'transparent',
-                border: `2px solid ${showInfoPanel ? COLORS.skyBlue : COLORS.neutral300}`,
+                border: `2px solid ${showInfoPanel ? COLORS.oceanBlueText : COLORS.neutral300}`,
                 borderRadius: FLOATING_PANEL.borderRadius.button,
                 fontSize: '0.875rem',
                 fontWeight: 600,
@@ -414,20 +414,20 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               <div style={{ color: COLORS.neutral700, fontSize: '0.75rem' }}>Stops</div>
             </div>
             <div style={{ textAlign: 'center' }}>
-              <div style={{ fontWeight: 600, color: COLORS.summerGold, fontSize: '1.25rem' }}>
+              <div style={{ fontWeight: 600, color: COLORS.summerGoldText, fontSize: '1.25rem' }}>
                 {route.distance ? formatDistance(route.distance) : '—'}
               </div>
               <div style={{ color: COLORS.neutral700, fontSize: '0.75rem' }}>Distance</div>
             </div>
             <div style={{ textAlign: 'center' }}>
-              <div style={{ fontWeight: 600, color: COLORS.christmasGreen, fontSize: '1.25rem' }}>
+              <div style={{ fontWeight: 600, color: COLORS.christmasGreenText, fontSize: '1.25rem' }}>
                 {route.estimatedDuration ? formatDuration(route.estimatedDuration) : '—'}
               </div>
               <div style={{ color: COLORS.neutral700, fontSize: '0.75rem' }}>Duration</div>
             </div>
             {etaPrediction && (
               <div style={{ textAlign: 'center' }} title={CONFIDENCE_LABELS[etaPrediction.confidence]}>
-                <div style={{ fontWeight: 600, color: COLORS.oceanBlue, fontSize: '1.25rem' }}>
+                <div style={{ fontWeight: 600, color: COLORS.deepNavyBlue, fontSize: '1.25rem' }}>
                   {formatDuration(etaPrediction.duration)}
                   <span aria-hidden="true" style={{ fontSize: '0.75rem', marginLeft: '0.25rem' }}>
                     {etaPrediction.confidence === 'high' ? '●●●' : etaPrediction.confidence === 'medium' ? '●●○' : '●○○'}
@@ -446,7 +446,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
             </div>
             {route.rerouteCount != null && route.rerouteCount > 0 && (
               <div style={{ textAlign: 'center' }}>
-                <div style={{ fontWeight: 600, color: '#FF7043', fontSize: '1.25rem' }}>
+                <div style={{ fontWeight: 600, color: COLORS.sunsetOrangeText, fontSize: '1.25rem' }}>
                   {route.rerouteCount}
                 </div>
                 <div style={{ color: COLORS.neutral700, fontSize: '0.75rem' }}>Reroutes</div>
@@ -498,7 +498,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                         <div style={{
                           width: '28px',
                           height: '28px',
-                          backgroundColor: COLORS.christmasGreen,
+                          backgroundColor: COLORS.christmasGreenText,
                           color: 'white',
                           borderRadius: '50%',
                           display: 'flex',
@@ -605,7 +605,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 background: canNavigate
                   ? isGoLiveAction
                     ? `linear-gradient(135deg, ${COLORS.fireRed} 0%, ${COLORS.fireRedDark} 100%)`
-                    : `linear-gradient(135deg, ${COLORS.skyBlue} 0%, ${COLORS.oceanBlue} 100%)`
+                    : `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`
                   : COLORS.neutral200,
                 color: canNavigate ? 'white' : COLORS.neutral700,
                 border: 'none',
@@ -662,7 +662,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               style={{
                 padding: '0.875rem 1rem',
                 background: `linear-gradient(135deg, ${COLORS.summerGold} 0%, ${COLORS.summerGoldLight} 100%)`,
-                color: 'white',
+                color: COLORS.summerGoldInk,
                 border: 'none',
                 borderRadius: FLOATING_PANEL.borderRadius.button,
                 fontSize: '0.875rem',
@@ -722,7 +722,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               style={{
                 padding: '0.875rem 1rem',
                 background: canShare 
-                  ? `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`
+                  ? `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`
                   : COLORS.neutral200,
                 color: canShare ? 'white' : COLORS.neutral700,
                 border: 'none',
@@ -755,8 +755,8 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 transition: 'all 0.2s',
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = COLORS.skyBlue;
-                e.currentTarget.style.color = COLORS.skyBlue;
+                e.currentTarget.style.borderColor = COLORS.oceanBlueText;
+                e.currentTarget.style.color = COLORS.deepNavyBlue;
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.borderColor = COLORS.neutral300;
@@ -781,8 +781,8 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 transition: 'all 0.2s',
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = COLORS.christmasGreen;
-                e.currentTarget.style.color = COLORS.christmasGreen;
+                e.currentTarget.style.borderColor = COLORS.christmasGreenText;
+                e.currentTarget.style.color = COLORS.christmasGreenText;
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.borderColor = COLORS.neutral300;
@@ -852,7 +852,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                   flex: 1,
                   minWidth: '140px',
                   padding: '0.75rem 1rem',
-                  background: `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`,
+                  background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
                   color: 'white',
                   border: 'none',
                   borderRadius: FLOATING_PANEL.borderRadius.button,
@@ -981,7 +981,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                   flex: 1,
                   minWidth: '140px',
                   padding: '0.75rem 1rem',
-                  background: `linear-gradient(135deg, ${COLORS.christmasGreen} 0%, ${COLORS.eucalyptusGreen} 100%)`,
+                  background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
                   color: 'white',
                   border: 'none',
                   borderRadius: FLOATING_PANEL.borderRadius.button,
@@ -1008,7 +1008,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 minWidth: '140px',
                 padding: '0.75rem 1rem',
                 background: 'white',
-                color: COLORS.summerGold,
+                color: COLORS.summerGoldText,
                 border: `2px solid ${COLORS.summerGold}`,
                 borderRadius: FLOATING_PANEL.borderRadius.button,
                 fontSize: '0.875rem',
@@ -1020,12 +1020,12 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               onMouseEnter={(e) => {
                 if (!isDuplicating) {
                   e.currentTarget.style.background = COLORS.summerGold;
-                  e.currentTarget.style.color = 'white';
+                  e.currentTarget.style.color = COLORS.summerGoldInk;
                 }
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = 'white';
-                e.currentTarget.style.color = COLORS.summerGold;
+                e.currentTarget.style.color = COLORS.summerGoldText;
               }}
             >
               {isDuplicating ? 'Duplicating...' : '📋 Duplicate'}
@@ -1049,7 +1049,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                   padding: '0.75rem 1rem',
                   background: isCached
                     ? 'white'
-                    : `linear-gradient(135deg, ${COLORS.deepNavyBlue} 0%, ${COLORS.oceanBlue} 100%)`,
+                    : `linear-gradient(135deg, ${COLORS.deepNavyBlue} 0%, ${COLORS.oceanBlueText} 100%)`,
                   color: isCached ? COLORS.deepNavyBlue : 'white',
                   border: `2px solid ${isCached ? COLORS.deepNavyBlue : 'transparent'}`,
                   borderRadius: FLOATING_PANEL.borderRadius.button,
