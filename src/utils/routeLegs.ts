@@ -202,3 +202,12 @@ export function computeTurnArrows(steps: NavigationStep[] | undefined): TurnArro
   }
   return arrows;
 }
+
+/**
+ * Drop arrows that sit on top of a stop marker, where they would hide the
+ * stop number. `minMeters` is the clear radius around each stop.
+ */
+export function dropArrowsNearStops(arrows: TurnArrow[], stops: LngLat[], minMeters = 30): TurnArrow[] {
+  if (stops.length === 0) return arrows;
+  return arrows.filter((a) => stops.every((s) => haversineMeters(a.location, s) >= minMeters));
+}

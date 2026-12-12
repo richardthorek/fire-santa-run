@@ -5,6 +5,7 @@ import {
   computeArrivalTimes,
   computeRouteLegs,
   computeTurnArrows,
+  dropArrowsNearStops,
   haversineMeters,
   pointAlongLine,
   splitStepsIntoLegs,
@@ -162,5 +163,20 @@ describe('computeTurnArrows', () => {
 
   it('returns nothing without steps', () => {
     expect(computeTurnArrows(undefined)).toEqual([]);
+  });
+});
+
+describe('dropArrowsNearStops', () => {
+  const arrows = [
+    { location: A, bearing: 0 },
+    { location: [151.0, -33.005] as [number, number], bearing: 90 },
+  ];
+
+  it('removes arrows within the clear radius of a stop', () => {
+    expect(dropArrowsNearStops(arrows, [A])).toEqual([arrows[1]]);
+  });
+
+  it('keeps every arrow when there are no stops', () => {
+    expect(dropArrowsNearStops(arrows, [])).toEqual(arrows);
   });
 });

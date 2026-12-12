@@ -36,8 +36,13 @@ export interface MapViewProps {
   routeStyle?: 'festive' | 'overview';
   /** Direction arrows drawn on the route line (overview style only). */
   turnArrows?: TurnArrow[];
-  /** Small text labels on the map, e.g. per-leg distance and time. */
-  legLabels?: { position: [number, number]; text: string }[];
+  /** Corner for the zoom/compass control. Defaults to bottom-left. */
+  controlsPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+  /**
+   * Fly to the stop at `index` (in `waypoints` order) and open its popup.
+   * Bump `seq` to repeat the same stop.
+   */
+  focusRequest?: { index: number; seq: number } | null;
 }
 
 /** Route line colour for the overview: dark slate, reads on the light basemap. */
@@ -90,7 +95,8 @@ export function MapView({
   brigadeStation,
   routeStyle = 'festive',
   turnArrows,
-  legLabels,
+  controlsPosition = 'bottom-left',
+  focusRequest,
 }: MapViewProps) {
   // Latest click handler, read by the map's one-time click listener.
   const onMapClickRef = useRef(onMapClick);
@@ -101,7 +107,6 @@ export function MapView({
   const map = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const brigadeMarkerRef = useRef<mapboxgl.Marker | null>(null);
-  const legLabelMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapLoaded, setMapLoaded] = useState(false);
 
   // Initialize map
@@ -133,7 +138,7 @@ export function MapView({
       }
 
       if (showControls) {
-        map.current.addControl(new mapboxgl.NavigationControl(), 'bottom-left');
+        map.current.addControl(new mapboxgl.NavigationControl(), controlsPosition);
       }
 
       map.current.on('load', () => {
@@ -180,14 +185,16 @@ export function MapView({
     markersRef.current.forEach(marker => marker.remove());
     markersRef.current = [];
 
-    // Add new markers
+    // Add new markers (smaller in the overview so they cover less of the streets)
+    const markerSize = routeStyle === 'overview' ? 28 : 36;
     waypoints.forEach((waypoint, index) => {
       const el = document.createElement('div');
       el.className = 'waypoint-marker';
       el.innerHTML = `
         <div style="
-          width: 36px;
-          height: 36px;
+          width: ${markerSize}px;
+          height: ${markerSize}px;
+          box-sizing: border-box;
           background: ${waypoint.isCompleted ? '#43A047' : 'white'};
           border: 3px solid ${waypoint.isCompleted ? '#43A047' : '#D32F2F'};
           border-radius: 50%;
@@ -196,7 +203,7 @@ export function MapView({
           justify-content: center;
           font-weight: 700;
           color: ${waypoint.isCompleted ? 'white' : '#D32F2F'};
-          font-size: 14px;
+          font-size: ${routeStyle === 'overview' ? 13 : 14}px;
           box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
           cursor: pointer;
         ">
@@ -225,7 +232,7 @@ export function MapView({
       waypoints.forEach(wp => bounds.extend(wp.coordinates));
       map.current!.fitBounds(bounds, { padding: fitBoundsPadding, maxZoom: 15 });
     }
-  }, [waypoints, mapLoaded, autoZoom, fitBoundsPadding]);
+  }, [waypoints, mapLoaded, autoZoom, fitBoundsPadding, routeStyle]);
 
   // Update brigade station marker
   useEffect(() => {
@@ -341,8 +348,11 @@ export function MapView({
               'icon-image': ARROW_IMAGE_ID,
               'icon-rotate': ['get', 'bearing'],
               'icon-rotation-alignment': 'map',
-              'icon-allow-overlap': true,
-              'icon-ignore-placement': true,
+              // Arrows thin themselves out where they would collide with
+              // each other instead of piling up at low zoom.
+              'icon-allow-overlap': false,
+              'icon-ignore-placement': false,
+              'icon-padding': 4,
               'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1],
             },
           });
@@ -421,29 +431,26 @@ export function MapView({
     }
   }, [routeGeometry, mapLoaded, autoZoom, fitBoundsPadding, routeStyle, turnArrows]);
 
-  // Small text labels (e.g. per-leg distance and time) as HTML markers
+  // Fly to a stop and open its popup when asked (e.g. a tap in a stop list).
+  // Only a new request moves the map; padding changes alone do not.
+  const focusPaddingRef = useRef(fitBoundsPadding);
   useEffect(() => {
-    if (!map.current || !mapLoaded) return;
-    legLabelMarkersRef.current.forEach((m) => m.remove());
-    legLabelMarkersRef.current = [];
-    (legLabels ?? []).forEach(({ position, text }) => {
-      const el = document.createElement('div');
-      el.textContent = text;
-      el.style.background = 'rgba(255, 255, 255, 0.95)';
-      el.style.color = '#1F2937';
-      el.style.border = `1px solid ${OVERVIEW_LINE_COLOR}`;
-      el.style.borderRadius = '4px';
-      el.style.padding = '1px 6px';
-      el.style.fontSize = '11px';
-      el.style.fontWeight = '600';
-      el.style.whiteSpace = 'nowrap';
-      el.style.pointerEvents = 'none';
-      el.style.boxShadow = '0 1px 3px rgba(0, 0, 0, 0.2)';
-      legLabelMarkersRef.current.push(
-        new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat(position).addTo(map.current!),
-      );
+    focusPaddingRef.current = fitBoundsPadding;
+  }, [fitBoundsPadding]);
+  useEffect(() => {
+    if (!map.current || !mapLoaded || !focusRequest) return;
+    const marker = markersRef.current[focusRequest.index];
+    if (!marker) return;
+    markersRef.current.forEach((m) => {
+      if (m !== marker && m.getPopup()?.isOpen()) m.togglePopup();
     });
-  }, [legLabels, mapLoaded]);
+    map.current.flyTo({
+      center: marker.getLngLat(),
+      zoom: Math.max(map.current.getZoom(), 15),
+      padding: focusPaddingRef.current,
+    });
+    if (!marker.getPopup()?.isOpen()) marker.togglePopup();
+  }, [focusRequest, mapLoaded]);
 
   if (!MAPBOX_TOKEN) {
     return (
