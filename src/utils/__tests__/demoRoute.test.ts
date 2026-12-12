@@ -1,6 +1,49 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { startDemoSimulator } from '../demoRoute';
+import { startDemoSimulator, createDemoRoute, DEMO_TOWN } from '../demoRoute';
+import { calculateDistance } from '../navigation';
+import { zonedDateTimeToEpoch } from '../countdown';
 import type { Route } from '../../types';
+
+describe('createDemoRoute', () => {
+  const now = Date.UTC(2026, 11, 12, 9, 0); // 8pm in Sydney (AEDT)
+  const route = createDemoRoute(now);
+
+  it('has a drawable path so the simulated Santa can move', () => {
+    expect(route.geometry?.type).toBe('LineString');
+    expect(route.geometry!.coordinates.length).toBeGreaterThanOrEqual(route.waypoints.length);
+  });
+
+  it('passes through every stop, so the simulator marks each one as passed', () => {
+    const path = route.geometry!.coordinates as [number, number][];
+    for (const stop of route.waypoints) {
+      const nearest = Math.min(...path.map((p) => calculateDistance(p, stop.coordinates)));
+      expect(nearest).toBeLessThan(80);
+    }
+  });
+
+  it('is a short closed loop near the demo town', () => {
+    const path = route.geometry!.coordinates as [number, number][];
+    expect(path[0]).toEqual(path[path.length - 1]);
+    let length = 0;
+    for (let i = 1; i < path.length; i++) length += calculateDistance(path[i - 1], path[i]);
+    expect(length).toBeGreaterThan(1000);
+    expect(length).toBeLessThan(5000);
+    // Bungendore NSW is around 149.44 E, 35.25 S.
+    for (const [lng, lat] of path) {
+      expect(Math.abs(lng - 149.44)).toBeLessThan(0.05);
+      expect(Math.abs(lat - -35.25)).toBeLessThan(0.05);
+    }
+    expect(route.name).toContain(DEMO_TOWN);
+  });
+
+  it('started a few minutes ago, today, in the route time zone', () => {
+    const startedAt = zonedDateTimeToEpoch(route.date, route.startTime, route.timeZone!);
+    expect(route.date).toBe('2026-12-12');
+    expect(now - startedAt).toBeGreaterThanOrEqual(10 * 60_000);
+    expect(now - startedAt).toBeLessThan(15 * 60_000);
+    expect(route.status).toBe('active');
+  });
+});
 
 const waypoints: Route['waypoints'] = [
   { id: 'w1', coordinates: [0, 0], name: 'Stop 1', order: 0, isCompleted: false },

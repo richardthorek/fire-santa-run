@@ -3,36 +3,106 @@
  * so anyone — a curious parent or a brigade deciding whether to sign up — can
  * see live tracking without an account, a truck, or a backend connection.
  *
- * The simulator walks Santa along the displayed path (road-following when the
- * Directions fallback in TrackingView succeeds, straight segments otherwise)
- * and feeds the same LocationBroadcast messages a real run produces.
+ * The simulator walks Santa along the route's baked-in geometry (a short loop
+ * through the stops) and feeds the same LocationBroadcast messages a real run
+ * produces.
  */
 
 import type { Route, LocationBroadcast } from '../types';
 import { calculateDistance } from './navigation';
+import { DEFAULT_ROUTE_TIME_ZONE } from './countdown';
 
 export const DEMO_ROUTE_ID = 'demo';
 
-/** A friendly fictional town loop (Riverside NSW — matches the sample data). */
-export const DEMO_ROUTE: Route = {
-  id: DEMO_ROUTE_ID,
-  brigadeId: 'demo-brigade',
-  name: 'Demo: Christmas Eve Santa Run',
-  description: 'A simulated Santa run so you can see live tracking in action.',
-  date: new Date().toISOString().slice(0, 10),
-  startTime: '19:30',
-  status: 'active',
-  waypoints: [
-    { id: 'demo-w1', coordinates: [146.0357, -34.2872], name: 'Fire Station', address: 'Benerembah St', order: 0, isCompleted: false },
-    { id: 'demo-w2', coordinates: [146.0454, -34.2853], name: 'Memorial Park', address: 'Banna Ave', order: 1, isCompleted: false },
-    { id: 'demo-w3', coordinates: [146.0533, -34.2812], name: 'Town Centre', address: 'Banna Ave', order: 2, isCompleted: false },
-    { id: 'demo-w4', coordinates: [146.0587, -34.2748], name: 'School Oval', address: 'Wakaden St', order: 3, isCompleted: false },
-    { id: 'demo-w5', coordinates: [146.0489, -34.2705], name: 'Retirement Village', address: 'Noorebar Ave', order: 4, isCompleted: false },
-  ],
-  createdAt: new Date().toISOString(),
-  createdBy: 'demo',
-  viewCount: 0,
-};
+/** The demo town. Shown in the run name so the map and the text agree. */
+export const DEMO_TOWN = 'Bungendore NSW';
+
+type LngLat = [number, number];
+
+/**
+ * Demo stops around Bungendore NSW. Positions are approximate and the stop
+ * names are generic: this is a simulation, not a published brigade route.
+ */
+const DEMO_STOPS: { id: string; name: string; coordinates: LngLat }[] = [
+  { id: 'demo-w1', name: 'Fire Station', coordinates: [149.4405, -35.2565] },
+  { id: 'demo-w2', name: 'Village Park', coordinates: [149.4452, -35.2548] },
+  { id: 'demo-w3', name: 'Town Centre', coordinates: [149.4440, -35.2518] },
+  { id: 'demo-w4', name: 'School Oval', coordinates: [149.4385, -35.2515] },
+  { id: 'demo-w5', name: 'Community Hall', coordinates: [149.4380, -35.2552] },
+];
+
+/**
+ * The loop Santa drives: every stop in order, with corner points between them
+ * so the path reads like streets rather than a star, and back to the start.
+ */
+export const DEMO_GEOMETRY_COORDINATES: LngLat[] = [
+  DEMO_STOPS[0].coordinates,
+  [149.4440, -35.2565],
+  DEMO_STOPS[1].coordinates,
+  [149.4465, -35.2530],
+  DEMO_STOPS[2].coordinates,
+  [149.4410, -35.2505],
+  DEMO_STOPS[3].coordinates,
+  [149.4370, -35.2535],
+  DEMO_STOPS[4].coordinates,
+  DEMO_STOPS[0].coordinates,
+];
+
+/** Minutes between planned stops on the demo timetable. */
+const DEMO_MINUTES_PER_STOP = 10;
+
+/** The wall-clock date (YYYY-MM-DD) and time (HH:mm) of `epochMs` in `timeZone`. */
+function zonedDateAndTime(epochMs: number, timeZone: string): { date: string; time: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(epochMs));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` };
+}
+
+/**
+ * Build the demo route relative to `now`. The run is shown as already under
+ * way, so it "started" a few minutes ago today, in the demo town's own time
+ * zone — the header date, the start time and the stop times all agree.
+ */
+export function createDemoRoute(now: number = Date.now()): Route {
+  const timeZone = DEFAULT_ROUTE_TIME_ZONE;
+  const fiveMinutes = 5 * 60_000;
+  const startMs = Math.floor((now - 10 * 60_000) / fiveMinutes) * fiveMinutes;
+  const { date, time } = zonedDateAndTime(startMs, timeZone);
+  return {
+    id: DEMO_ROUTE_ID,
+    brigadeId: 'demo-brigade',
+    name: `Demo: ${DEMO_TOWN} Santa Run`,
+    description: `A simulated Santa run around ${DEMO_TOWN} so you can see live tracking in action.`,
+    date,
+    startTime: time,
+    timeZone,
+    status: 'active',
+    waypoints: DEMO_STOPS.map((stop, order) => ({
+      id: stop.id,
+      coordinates: stop.coordinates,
+      name: stop.name,
+      address: DEMO_TOWN,
+      order,
+      isCompleted: false,
+      estimatedArrival: new Date(startMs + order * DEMO_MINUTES_PER_STOP * 60_000).toISOString(),
+    })),
+    geometry: { type: 'LineString', coordinates: DEMO_GEOMETRY_COORDINATES },
+    createdAt: new Date(now).toISOString(),
+    createdBy: 'demo',
+    viewCount: 0,
+  };
+}
+
+/** The demo route as of page load. */
+export const DEMO_ROUTE: Route = createDemoRoute();
 
 export interface DemoSimulatorOptions {
   /** The path to move along, as [lng, lat] coordinates. */

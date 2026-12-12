@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { storageAdapter } from '../../storage';
 import type { Route } from '../../types';
-import { DEMO_ROUTE } from '../../utils/demoRoute';
+import { createDemoRoute } from '../../utils/demoRoute';
 
 /**
  * Route data for the public tracker. Demo mode uses the baked-in sample route,
@@ -11,7 +11,7 @@ import { DEMO_ROUTE } from '../../utils/demoRoute';
  */
 export function useRouteData(routeId: string, demo: boolean, previewRoute?: Route) {
   const [route, setRoute] = useState<Route | null>(() => (
-    previewRoute ?? (demo ? DEMO_ROUTE : null)
+    previewRoute ?? (demo ? createDemoRoute() : null)
   ));
   const [loading, setLoading] = useState(!demo && !previewRoute);
   const [error, setError] = useState<string | null>(null);
