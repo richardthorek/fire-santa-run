@@ -89,7 +89,6 @@ export function BrigadeSettingsPage() {
 
   const [brigade, setBrigade] = useState<Brigade | null>(null);
   const [loading, setLoading] = useState(true);
-  const [accessDenied, setAccessDenied] = useState(false);
 
   // Form state
   const [logoPreview, setLogoPreview] = useState<string | undefined>();
@@ -141,12 +140,12 @@ export function BrigadeSettingsPage() {
 
   // Only owners/admins of the brigade's own organization may edit settings.
   // Wait for auth to finish loading before deciding — otherwise a not-yet-
-  // populated user would incorrectly deny access.
-  useEffect(() => {
-    if (!brigade || authLoading) return;
-    const canEdit = user?.brigadeId === brigade.id && (user?.role === 'owner' || user?.role === 'admin');
-    setAccessDenied(!canEdit);
-  }, [brigade, user, authLoading]);
+  // populated user would incorrectly deny access. Derived during render: the
+  // result is only read once brigade and auth are both ready (see below).
+  const accessDenied =
+    !!brigade &&
+    !authLoading &&
+    !(user?.brigadeId === brigade.id && (user?.role === 'owner' || user?.role === 'admin'));
 
   async function handleLogoChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];

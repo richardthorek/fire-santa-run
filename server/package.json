@@ -4,7 +4,7 @@
   "description": "Fire Santa Run — Hono HTTP server (App Service)",
   "main": "dist/main.js",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.23.4"
   },
   "scripts": {
     "build": "tsc",
@@ -21,7 +21,7 @@
     "applicationinsights": "^3.17.1",
     "hono": "^5.0.1",
     "pdfkit": "^0.21.0",
-    "web-push": "^3.6.7",
+    "web-push": "^4.0.0",
     "ws": "^8.23.2"
   },
   "devDependencies": {

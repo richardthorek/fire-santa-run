@@ -21,7 +21,7 @@
  * in `docker logs` / Container Apps console logs, just not in App Insights).
  */
 
-import appInsights from 'applicationinsights';
+import * as appInsights from 'applicationinsights';
 
 let started = false;
 
@@ -37,6 +37,7 @@ export function initAppInsights(): void {
       // ingestion path.
       .setAutoCollectConsole(true, true)
       .setAutoCollectExceptions(true)
+      // v3 requires both arguments (enable, collectExtendedMetrics).
       .setAutoCollectPerformance(false, false)
       .setAutoCollectDependencies(false)
       .setSendLiveMetrics(false)

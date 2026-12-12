@@ -28,11 +28,12 @@ export const BrigadeContext = createContext<BrigadeContextType | null>(null);
  */
 export function BrigadeProvider({ children }: { children: ReactNode }) {
   const { user, organizationName, santaRunEnabled } = useAuth();
+  const userBrigadeId = user?.brigadeId;
   const [brigade, setBrigade] = useState<Brigade | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadBrigade = useCallback(async () => {
-    if (!user?.brigadeId) {
+    if (!userBrigadeId) {
       setBrigade(null);
       setIsLoading(false);
       return;
@@ -40,7 +41,7 @@ export function BrigadeProvider({ children }: { children: ReactNode }) {
 
     setIsLoading(true);
     try {
-      const brigadeId = user.brigadeId;
+      const brigadeId = userBrigadeId;
       let brigadeData = await storageAdapter.getBrigade(brigadeId);
 
       if (!brigadeData) {
@@ -64,7 +65,7 @@ export function BrigadeProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, [user?.brigadeId, organizationName]);
+  }, [userBrigadeId, organizationName]);
 
   useEffect(() => {
     loadBrigade();

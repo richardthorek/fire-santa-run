@@ -47,7 +47,11 @@ export function useReverseGeocode(
   // Keep a ref so the interval callback always sees the latest coordinates
   // without needing to restart the interval on every GPS update.
   const latestCoordinatesRef = useRef<[number, number] | null>(coordinates);
-  latestCoordinatesRef.current = coordinates;
+  // Declared before the fetch effect below so it has already run when that
+  // effect reads the ref on the same commit.
+  useEffect(() => {
+    latestCoordinatesRef.current = coordinates;
+  }, [coordinates]);
 
   const fetchGeocode = useCallback(async (coords: [number, number]) => {
     const key = makeCacheKey(coords);

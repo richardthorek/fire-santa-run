@@ -49,7 +49,9 @@ export function MapView({
 }: MapViewProps) {
   // Latest click handler, read by the map's one-time click listener.
   const onMapClickRef = useRef(onMapClick);
-  onMapClickRef.current = onMapClick;
+  useEffect(() => {
+    onMapClickRef.current = onMapClick;
+  }, [onMapClick]);
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);

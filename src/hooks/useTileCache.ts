@@ -136,13 +136,15 @@ export function useTileCache(route: Route | null): TileCacheState {
     }
   }, [route]);
 
+  // Depend on the id itself so the dependency matches what the callback reads.
+  const routeId = route?.id;
   const clearTileCache = useCallback(async () => {
-    if (!route?.id) return;
-    await deleteTileCacheMetadata(route.id);
+    if (!routeId) return;
+    await deleteTileCacheMetadata(routeId);
     setIsCached(false);
     setDownloaded(0);
     setTotal(0);
-  }, [route?.id]);
+  }, [routeId]);
 
   return { isCached, isCaching, downloaded, total, error, downloadTiles, clearTileCache };
 }

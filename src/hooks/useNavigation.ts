@@ -395,7 +395,9 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   }, [updatedRoute.waypoints, completeWaypoint]);
 
   const onReroutedRef = useRef(onRerouted);
-  onReroutedRef.current = onRerouted;
+  useEffect(() => {
+    onReroutedRef.current = onRerouted;
+  }, [onRerouted]);
 
   // Reroute when off course
   const reroute = useCallback(async () => {
