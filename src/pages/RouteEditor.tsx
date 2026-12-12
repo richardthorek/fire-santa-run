@@ -18,6 +18,7 @@ import { getDefaultMapCenter } from '../utils/mapCenter';
 import { primeGeolocationPermission } from '../utils/primeGeolocation';
 import { DEFAULT_CENTER } from '../config/mapbox';
 import type { Route, RouteTemplate, Waypoint } from '../types';
+import { computeLegLabels, computeRouteLegs, computeTurnArrows, dropArrowsNearStops } from '../utils/routeLegs';
 
 export interface RouteEditorProps {
   routeId?: string;
@@ -158,6 +159,20 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
     isDirty,
     applySaved,
   } = useRouteEditor(initialRoute || createNewRoute(user?.brigadeId || '', user?.email));
+
+  // Directions and per-leg labels for the editor map, the same overview as the
+  // route page. Derived from the saved route, so they update after each re-plan.
+  const editorStops = useMemo(() => sortWaypoints(route.waypoints), [route.waypoints]);
+  const editorNavSettings = route.navigationSettings ?? DEFAULT_NAVIGATION_SETTINGS;
+  const editorLegs = useMemo(
+    () => computeRouteLegs(editorStops, route.navigationSteps, editorNavSettings),
+    [editorStops, route.navigationSteps, editorNavSettings],
+  );
+  const editorTurnArrows = useMemo(
+    () => dropArrowsNearStops(computeTurnArrows(route.navigationSteps), editorStops.map((w) => w.coordinates)),
+    [route.navigationSteps, editorStops],
+  );
+  const editorLegLabels = useMemo(() => computeLegLabels(editorLegs), [editorLegs]);
 
   // Multi-operator presence (#151): announce this editor and see who else has
   // the same saved route open. Disabled for unsaved new routes.
@@ -677,6 +692,9 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
           autoZoom={autoZoom}
           fitBoundsPadding={MAP_LAYOUT.fitBoundsPadding.withSidebar}
           brigadeStation={brigadeStation}
+          routeStyle="overview"
+          turnArrows={editorTurnArrows}
+          legLabels={editorLegLabels}
         />
       </div>
 

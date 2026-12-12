@@ -211,3 +211,24 @@ export function dropArrowsNearStops(arrows: TurnArrow[], stops: LngLat[], minMet
   if (stops.length === 0) return arrows;
   return arrows.filter((a) => stops.every((s) => haversineMeters(a.location, s) >= minMeters));
 }
+
+export interface LegLabel {
+  /** Where the label sits on the map (the leg's midpoint). */
+  location: LngLat;
+  /** For example "2.3km · 27m", prefixed "~" when the figures are estimates. */
+  text: string;
+}
+
+/** Map labels for each leg: distance and travel time, e.g. "819m · 9m". */
+export function computeLegLabels(legs: RouteLeg[]): LegLabel[] {
+  return legs.map((leg) => {
+    const distance = leg.distance < 1000
+      ? `${Math.round(leg.distance)}m`
+      : `${(leg.distance / 1000).toFixed(1)}km`;
+    const minutes = Math.max(1, Math.round(leg.duration / 60));
+    return {
+      location: leg.midpoint,
+      text: `${leg.approximate ? '~' : ''}${distance} · ${minutes}m`,
+    };
+  });
+}

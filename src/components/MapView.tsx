@@ -4,7 +4,7 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import { MAPBOX_CONFIG, DEFAULT_CENTER, DEFAULT_MAP_STYLE } from '../config/mapbox';
 import type { Waypoint } from '../types';
 import { escapeHtml } from '../utils/htmlEscape';
-import type { TurnArrow } from '../utils/routeLegs';
+import type { LegLabel, TurnArrow } from '../utils/routeLegs';
 
 // Import Mapbox token from config
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
@@ -36,6 +36,8 @@ export interface MapViewProps {
   routeStyle?: 'festive' | 'overview';
   /** Direction arrows drawn on the route line (overview style only). */
   turnArrows?: TurnArrow[];
+  /** Distance and time labels at each leg's midpoint (overview style only). */
+  legLabels?: LegLabel[];
   /** Corner for the zoom/compass control. Defaults to bottom-left. */
   controlsPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   /**
@@ -95,6 +97,7 @@ export function MapView({
   brigadeStation,
   routeStyle = 'festive',
   turnArrows,
+  legLabels,
   controlsPosition = 'bottom-left',
   focusRequest,
 }: MapViewProps) {
@@ -430,6 +433,42 @@ export function MapView({
       }
     }
   }, [routeGeometry, mapLoaded, autoZoom, fitBoundsPadding, routeStyle, turnArrows]);
+
+  // Leg distance/time labels for the overview style. Plain HTML markers so
+  // they sit above the route line and are not affected by the map style.
+  const legMarkersRef = useRef<mapboxgl.Marker[]>([]);
+  useEffect(() => {
+    if (!map.current || !mapLoaded) return;
+    legMarkersRef.current.forEach((marker) => marker.remove());
+    legMarkersRef.current = [];
+    if (routeStyle !== 'overview' || !legLabels) return;
+
+    legLabels.forEach((label) => {
+      const el = document.createElement('div');
+      el.textContent = label.text;
+      el.style.cssText = `
+        background: white;
+        color: #1f2937;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 2px 6px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+        pointer-events: none;
+      `;
+      const marker = new mapboxgl.Marker({ element: el, anchor: 'center' })
+        .setLngLat(label.location)
+        .addTo(map.current!);
+      legMarkersRef.current.push(marker);
+    });
+
+    return () => {
+      legMarkersRef.current.forEach((marker) => marker.remove());
+      legMarkersRef.current = [];
+    };
+  }, [legLabels, mapLoaded, routeStyle]);
 
   // Fly to a stop and open its popup when asked (e.g. a tap in a stop list).
   // Only a new request moves the map; padding changes alone do not.
