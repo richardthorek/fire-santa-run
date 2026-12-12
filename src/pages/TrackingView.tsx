@@ -25,11 +25,11 @@ import { ShareModal, SEO, ThankYouOverlay } from '../components';
 import {
   TrackingLoadingScreen,
   TrackingNotFoundScreen,
-  TrackingAbortedAlert,
   TrackingRerouteNotice,
   TrackingHeader,
   TrackingStatusLine,
   TrackingSheet,
+  TrackingLegalLinks,
   TrackingShareButton,
   TrackingNotifyCard,
   TrackingSpotAction,
@@ -451,11 +451,8 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
         </button>
       )}
 
-      {/* Emergency stop — the truck was called away mid-run. Shown live over the
-          map so families aren't left watching a frozen Santa. */}
-      {runStatus === 'aborted' && route.status !== 'completed' && (
-        <TrackingAbortedAlert message={runStatusMessage} />
-      )}
+      {/* Emergency stop: the status line in the sheet says so ("Run stopped ·
+          Santa's been called away"), once, and announces it assertively. */}
 
       {/* Unplanned reroute: say so, and say where Santa is heading. Dismissable. */}
       {rerouteNotice && (
@@ -673,10 +670,9 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
             {/* Legal links live inside the sheet so they never overlap the map */}
             <nav
               aria-label="Legal"
-              style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', marginTop: '0.75rem', fontSize: '0.75rem' }}
+              style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', marginTop: '0.5rem', fontSize: '0.75rem' }}
             >
-              <Link to="/privacy" style={{ color: 'var(--neutral-600)', textDecoration: 'none', fontWeight: 500, minHeight: '32px', display: 'inline-flex', alignItems: 'center' }}>Privacy</Link>
-              <Link to="/terms" style={{ color: 'var(--neutral-600)', textDecoration: 'none', fontWeight: 500, minHeight: '32px', display: 'inline-flex', alignItems: 'center' }}>Terms</Link>
+              <TrackingLegalLinks color="var(--neutral-600)" />
             </nav>
           </TrackingSheet>
         </>
@@ -693,16 +689,15 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
             right: '0.6rem',
             zIndex: 1000,
             display: 'flex',
-            gap: '0.75rem',
+            gap: '0.25rem',
             fontSize: '0.7rem',
             background: 'color-mix(in srgb, var(--surface-raised) 75%, transparent)',
-            padding: '0.2rem 0.5rem',
+            padding: '0 0.25rem',
             borderRadius: '6px',
             backdropFilter: 'blur(4px)',
           }}
         >
-          <Link to="/privacy" style={{ color: 'var(--text-secondary, var(--neutral-700))', textDecoration: 'none' }}>Privacy</Link>
-          <Link to="/terms" style={{ color: 'var(--text-secondary, var(--neutral-700))', textDecoration: 'none' }}>Terms</Link>
+          <TrackingLegalLinks color="var(--text-secondary, var(--neutral-700))" />
         </nav>
       )}
 

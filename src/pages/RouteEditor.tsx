@@ -10,10 +10,11 @@ import { waypointPathKey } from '../hooks/useRouteEditor';
 import { MapView, WaypointList, AddressSearch, ShareModal, EntitlementGate } from '../components';
 import { WaypointEditModal } from '../components/WaypointEditModal';
 import { createNewRoute, generateShareableLink, canPublishRoute, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS, retimeWaypointsToStart, sortWaypoints } from '../utils/routeHelpers';
+import { EDITOR_STACKED_QUERY } from '../utils/editorLayout';
 import { getPublishBlocker, canAutosave, parseNumberInput, formatSavedAt } from '../utils/editorStatus';
 import { reverseGeocode, getDirections, type GeocodingResult } from '../utils/mapbox';
 import { formatDistance, formatDuration } from '../utils/mapbox';
-import { BREAKPOINTS, COLORS, Z_INDEX, MAP_LAYOUT } from '../utils/constants';
+import { COLORS, Z_INDEX, MAP_LAYOUT } from '../utils/constants';
 import { getDefaultMapCenter } from '../utils/mapCenter';
 import { primeGeolocationPermission } from '../utils/primeGeolocation';
 import { DEFAULT_CENTER } from '../config/mapbox';
@@ -56,8 +57,8 @@ const FIELD_IDS = {
   setupStartTime: 'route-setup-start-time',
 } as const;
 
-/** True below the mobile breakpoint (matches the stacked CSS layout); updates on resize. */
-const NARROW_QUERY = `(max-width: ${BREAKPOINTS.mobile - 1}px)`;
+/** Phones, upright or sideways (matches the stacked CSS layout); updates on resize. */
+const NARROW_QUERY = EDITOR_STACKED_QUERY;
 function useNarrowScreen(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches);
   useEffect(() => {
@@ -675,10 +676,12 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
   return (
     <div
       className="route-editor-container full-viewport"
+      // No inline overflow here: an inline `overflow: hidden` beat the phone
+      // media query's `overflow-y: auto`, so the stacked editor could not
+      // scroll past the route name. Overflow is set in the <style> below.
       style={{
       position: 'relative',
       width: '100vw',
-      overflow: 'hidden',
     }}>
       {/* Full-screen Map */}
       <div className="route-editor-map" style={{ position: 'absolute', inset: 0 }}>
@@ -1453,12 +1456,23 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
       {/* Mobile: Vertical Layout on Small Screens, Floating Panels on Larger Screens */}
       <style>
         {`
-          @media (max-width: ${BREAKPOINTS.mobile - 1}px) {
+          .route-editor-container {
+            overflow: hidden;
+          }
+
+          @media ${NARROW_QUERY} {
+            /* The whole editor is one scrolling column on phones. */
             .route-editor-container {
               display: flex;
               flex-direction: column;
               overflow-y: auto;
               overflow-x: hidden;
+              -webkit-overflow-scrolling: touch;
+              overscroll-behavior-y: contain;
+              /* Never taller or wider than the space it is given (the dev
+                 banner pushes it down 40px), or the bottom bar is cut off. */
+              max-height: 100%;
+              width: 100% !important;
             }
 
             .route-editor-map {
@@ -1489,6 +1503,11 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
               font-size: 1.05rem !important;
             }
 
+            .route-editor-actionbar {
+              padding-left: max(0.75rem, env(safe-area-inset-left)) !important;
+              padding-right: max(0.75rem, env(safe-area-inset-right)) !important;
+            }
+
             .route-editor-sidebar {
               position: relative !important;
               top: auto !important;
@@ -1507,6 +1526,14 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
               flex-shrink: 0;
               box-shadow: none;
               border-top: 1px solid #e0e0e0 !important;
+            }
+          }
+
+          /* Sideways phone: keep the map short so the form is reachable. */
+          @media (max-height: 500px) {
+            .route-editor-map {
+              height: 55vh;
+              min-height: 180px;
             }
           }
         `}

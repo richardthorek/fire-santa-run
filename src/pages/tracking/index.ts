@@ -1,9 +1,10 @@
 export { TrackingLoadingScreen, TrackingNotFoundScreen } from './TrackingStates';
-export { TrackingAbortedAlert, TrackingRerouteNotice } from './TrackingAlerts';
+export { TrackingRerouteNotice } from './TrackingAlerts';
+export { TrackingLegalLinks } from './TrackingLegalLinks';
 export { TrackingHeader } from './TrackingHeader';
 export { TrackingStatusLine } from './TrackingStatusLine';
-export { describeStatusLine, estimatedLabel } from './statusLine';
-export type { StatusLine, StatusLineInput, StatusTone } from './statusLine';
+export { describeStatusLine, estimatedLabel, STATE_ANNOUNCEMENTS, ABORTED_TITLE, ABORTED_DEFAULT_DETAIL } from './statusLine';
+export type { StatusLine, StatusLineInput, StatusState, StatusTone } from './statusLine';
 export { TrackingSheet } from './TrackingSheet';
 export { TrackingShareButton } from './TrackingShareButton';
 export { shareRouteOrFallback } from './shareRoute';

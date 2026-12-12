@@ -1,6 +1,7 @@
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { formatCountdownClock, getCountdownTime } from '../../utils/countdown';
-import type { StatusLine, StatusTone } from './statusLine';
+import { STATE_ANNOUNCEMENTS } from './statusLine';
+import type { StatusLine, StatusState, StatusTone } from './statusLine';
 
 const DOT_COLOURS: Record<StatusTone, string> = {
   waiting: '#9aa3ad',
@@ -74,6 +75,31 @@ function StatusCountdown({ startDate, startTime, timeZone, onComplete }: StatusC
   );
 }
 
+/**
+ * Says a short message when the run's state changes (live to paused, say).
+ * The visible line is not a live region, so "Last seen 4 min ago" ticking
+ * over to 5 is never re-read. Nothing is said on first render. A stopped run
+ * is announced assertively, as the old full-screen alert was.
+ */
+function StatusAnnouncer({ state }: { state: StatusState }) {
+  const [previous, setPrevious] = useState(state);
+  const [message, setMessage] = useState('');
+  if (previous !== state) {
+    setPrevious(state);
+    setMessage(STATE_ANNOUNCEMENTS[state]);
+  }
+  return (
+    <>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="status-announcer">
+        {state === 'stopped' ? '' : message}
+      </span>
+      <span className="sr-only" aria-live="assertive" aria-atomic="true" data-testid="status-announcer-urgent">
+        {state === 'stopped' ? message : ''}
+      </span>
+    </>
+  );
+}
+
 interface TrackingStatusLineProps {
   status: StatusLine;
   startDate: string;
@@ -91,30 +117,35 @@ export function TrackingStatusLine({ status, startDate, startTime, timeZone, onC
     <div
       data-testid="tracking-status-line"
       data-tone={status.tone}
-      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minHeight: '48px', minWidth: 0 }}
+      data-state={status.state}
+      className="tracking-status-line"
+      style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}
     >
       <span
         aria-hidden="true"
         className={status.tone === 'live' ? 'tracker-live-dot' : undefined}
         style={{ width: '10px', height: '10px', borderRadius: '50%', flexShrink: 0, background: DOT_COLOURS[status.tone] }}
       />
+      <StatusAnnouncer state={status.state} />
       <div style={{ minWidth: 0, flex: 1 }}>
         <p
-          aria-live="polite"
+          data-testid="status-title"
           style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, lineHeight: 1.25, color: 'var(--ink, var(--neutral-900))' }}
         >
           {status.title}
         </p>
         <p
+          className="tracking-status-detail"
           title={status.detail}
           style={{
             margin: '0.1rem 0 0',
             fontSize: '0.8rem',
             fontWeight: 500,
             color: 'var(--text-secondary, var(--neutral-700))',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            // A stopped run's message is read in full; the rest stay one line.
+            ...(status.tone === 'stopped'
+              ? { overflowWrap: 'anywhere' as const }
+              : { whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis' }),
           }}
         >
           {status.detail}
