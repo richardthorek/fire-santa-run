@@ -13,6 +13,7 @@
 import * as webpush from 'web-push';
 import { createHash } from 'node:crypto';
 import { getTableClient, isDevMode } from './storage.js';
+import { isAllowedPushEndpoint } from './pushEndpoint.js';
 
 const PUSH_TABLE = isDevMode ? 'devpushsubscriptions' : 'pushsubscriptions';
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
@@ -135,9 +136,16 @@ export async function notifyRunStartOnce(routeId: string, appBaseUrl: string): P
       queryOptions: { filter: `PartitionKey eq '${escapeODataValue(routeId)}'` },
     });
     const sends: Promise<void>[] = [];
+    const cleanups: Promise<void>[] = [];
     for await (const entity of subs) {
       if (entity.rowKey === META_ROW_KEY) continue;
       const endpoint = entity.endpoint as string;
+      // Rows saved before the subscribe allowlist existed could point
+      // anywhere — never POST to them, and drop them.
+      if (!isAllowedPushEndpoint(endpoint)) {
+        cleanups.push(deleteSubscription(routeId, endpoint));
+        continue;
+      }
       const subscription = {
         endpoint,
         keys: { p256dh: entity.p256dh as string, auth: entity.auth as string },
@@ -154,7 +162,7 @@ export async function notifyRunStartOnce(routeId: string, appBaseUrl: string): P
         ),
       );
     }
-    await Promise.allSettled(sends);
+    await Promise.allSettled([...sends, ...cleanups]);
     if (sends.length > 0) {
       console.log(`Sent run-start push to ${sends.length} subscriber(s) for route ${routeId}`);
     }

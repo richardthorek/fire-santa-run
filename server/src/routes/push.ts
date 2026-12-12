@@ -16,6 +16,7 @@ import {
   saveSubscription,
   deleteSubscription,
 } from '../utils/push.js';
+import { isAllowedPushEndpoint } from '../utils/pushEndpoint.js';
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 
@@ -68,9 +69,9 @@ pushRouter.post('/subscribe', async (c) => {
     }
     if (
       !sub ||
-      typeof sub.endpoint !== 'string' ||
-      !sub.endpoint.startsWith('https://') ||
-      sub.endpoint.length > 1000 ||
+      // Allowlisted push-service hosts only: the server later POSTs to this
+      // URL, so an arbitrary https endpoint would be a blind SSRF.
+      !isAllowedPushEndpoint(sub.endpoint) ||
       typeof sub.keys?.p256dh !== 'string' ||
       typeof sub.keys?.auth !== 'string' ||
       sub.keys.p256dh.length > 200 ||
