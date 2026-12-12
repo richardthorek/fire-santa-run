@@ -168,7 +168,7 @@ class VoiceInstructionService {
       utterance.onerror = (event) => {
         // Don't treat "interrupted" as an error - it's expected when canceling speech
         if (event.error === 'interrupted' || event.error === 'canceled') {
-          console.log('Speech synthesis interrupted/canceled');
+          console.info('Speech synthesis interrupted/canceled');
           resolve();
         } else {
           console.error('Speech synthesis error:', event);

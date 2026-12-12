@@ -96,7 +96,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       await this.saveWaypoints(brigadeId, route.id, waypoints ?? []);
     } catch (error) {
       console.error('Failed to save route to Azure Table Storage:', error);
-      throw new Error('Failed to save route');
+      throw new Error('Failed to save route', { cause: error });
     }
   }
 
@@ -138,7 +138,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
         return null;
       }
       console.error('Failed to get route from Azure Table Storage:', error);
-      throw new Error('Failed to get route');
+      throw new Error('Failed to get route', { cause: error });
     }
   }
 
@@ -161,7 +161,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       return null;
     } catch (error) {
       console.error('Failed to get public route from Azure Table Storage:', error);
-      throw new Error('Failed to get route');
+      throw new Error('Failed to get route', { cause: error });
     }
   }
 
@@ -177,7 +177,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
         return;
       }
       console.error('Failed to delete route from Azure Table Storage:', error);
-      throw new Error('Failed to delete route');
+      throw new Error('Failed to delete route', { cause: error });
     }
   }
 
@@ -193,7 +193,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       await this.waypointsClient.upsertEntity(entity, 'Replace');
     } catch (error) {
       console.error('Failed to save waypoint to Azure Table Storage:', error);
-      throw new Error('Failed to save waypoint');
+      throw new Error('Failed to save waypoint', { cause: error });
     }
   }
 
@@ -247,7 +247,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       }
     } catch (error) {
       console.error('Failed to delete waypoints from Azure Table Storage:', error);
-      throw new Error('Failed to delete waypoints');
+      throw new Error('Failed to delete waypoints', { cause: error });
     }
   }
 
@@ -264,7 +264,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       await this.templatesClient.upsertEntity(entity, 'Replace');
     } catch (error) {
       console.error('Failed to save template to Azure Table Storage:', error);
-      throw new Error('Failed to save template');
+      throw new Error('Failed to save template', { cause: error });
     }
   }
 
@@ -306,7 +306,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
         return null;
       }
       console.error('Failed to get template from Azure Table Storage:', error);
-      throw new Error('Failed to get template');
+      throw new Error('Failed to get template', { cause: error });
     }
   }
 
@@ -319,7 +319,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
         return;
       }
       console.error('Failed to delete template from Azure Table Storage:', error);
-      throw new Error('Failed to delete template');
+      throw new Error('Failed to delete template', { cause: error });
     }
   }
 
@@ -334,7 +334,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       return brigades;
     } catch (error) {
       console.error('Failed to list brigades from Azure Table Storage:', error);
-      throw new Error('Failed to list brigades');
+      throw new Error('Failed to list brigades', { cause: error });
     }
   }
 
@@ -350,7 +350,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
         return null;
       }
       console.error('Failed to get brigade from Azure Table Storage:', error);
-      throw new Error('Failed to get brigade');
+      throw new Error('Failed to get brigade', { cause: error });
     }
   }
 
@@ -373,7 +373,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       return null;
     } catch (error) {
       console.error('Failed to query brigade by station ID from Azure Table Storage:', error);
-      throw new Error('Failed to query brigade by station ID');
+      throw new Error('Failed to query brigade by station ID', { cause: error });
     }
   }
 
@@ -394,7 +394,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       return null;
     } catch (error) {
       console.error('Failed to query brigade by slug from Azure Table Storage:', error);
-      throw new Error('Failed to query brigade by slug');
+      throw new Error('Failed to query brigade by slug', { cause: error });
     }
   }
 
@@ -409,7 +409,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       await this.brigadesClient.upsertEntity(entity, 'Replace');
     } catch (error) {
       console.error('Failed to save brigade to Azure Table Storage:', error);
-      throw new Error('Failed to save brigade');
+      throw new Error('Failed to save brigade', { cause: error });
     }
   }
 
@@ -425,7 +425,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
       await this.usersClient.upsertEntity(entity, 'Replace');
     } catch (error) {
       console.error('Failed to save user to Azure Table Storage:', error);
-      throw new Error('Failed to save user');
+      throw new Error('Failed to save user', { cause: error });
     }
   }
 
@@ -441,7 +441,7 @@ export class AzureTableStorageAdapter implements IStorageAdapter {
         return null;
       }
       console.error('Failed to get user from Azure Table Storage:', error);
-      throw new Error('Failed to get user');
+      throw new Error('Failed to get user', { cause: error });
     }
   }
 

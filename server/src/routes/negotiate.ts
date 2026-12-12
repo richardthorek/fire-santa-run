@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { rateLimit } from '../utils/rateLimit.js';
 import { validateToken, checkBrigadeAccess } from '../utils/auth.js';
 import { getTableClient, isDevMode } from '../utils/storage.js';
@@ -46,7 +45,7 @@ export const negotiateRouter = new Hono();
 // Legitimate clients negotiate once per session (plus rare reconnects).
 negotiateRouter.use('/negotiate', rateLimit({ name: 'negotiate', limit: 20, windowMs: 60_000 }));
 
-async function handleNegotiate(c: any) {
+async function handleNegotiate(c: Context) {
   try {
     const routeId = c.req.query('routeId');
     const role = c.req.query('role') || 'viewer';
@@ -100,7 +99,7 @@ async function handleNegotiate(c: any) {
     const url = `${wsBase}/api/ws?${params.toString()}`;
 
     return c.json({ url, role, routeId }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error generating realtime connection URL:', error);
     return c.json({ error: 'Failed to generate connection URL', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }

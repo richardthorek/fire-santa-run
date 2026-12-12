@@ -53,7 +53,7 @@ export function useServiceWorker() {
     wb.addEventListener('installed', (event) => {
       if (!event.isUpdate) {
         // First install – app is now ready for offline use
-        console.log('[SW] App is ready to work offline.');
+        console.info('[SW] App is ready to work offline.');
       }
     });
 

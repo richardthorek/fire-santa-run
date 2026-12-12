@@ -644,7 +644,7 @@ export function sortRoutes(routes: Route[], sortOptions: RouteSortOptions): Rout
   const multiplier = order === 'asc' ? 1 : -1;
 
   return [...routes].sort((a, b) => {
-    let comparison = 0;
+    let comparison: number;
 
     switch (field) {
       case 'date': {

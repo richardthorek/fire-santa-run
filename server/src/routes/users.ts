@@ -64,9 +64,9 @@ usersRouter.post('/register', async (c) => {
     await client.createEntity(entity);
     console.log(`Registered user: ${user.id} (${user.email})`);
     return c.json(entityToUser(entity), 201);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error registering user:', error);
-    if (error.statusCode === 409) return c.json({ error: 'User already exists' }, 409);
+    if ((error as { statusCode?: number }).statusCode === 409) return c.json({ error: 'User already exists' }, 409);
     return c.json({ error: 'Failed to register user', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -111,8 +111,8 @@ usersRouter.put('/', async (c) => {
       await client.updateEntity(entity, 'Merge');
       console.log(`Updated user: ${user.id} (${user.email})`);
       return c.json(entityToUser(entity));
-    } catch (error: any) {
-      if (error.statusCode === 404) {
+    } catch (error: unknown) {
+      if ((error as { statusCode?: number }).statusCode === 404) {
         const entity = userToEntity(user);
         await client.createEntity(entity);
         console.log(`Created user: ${user.id} (${user.email})`);
@@ -132,9 +132,9 @@ usersRouter.get('/:userId', async (c) => {
     const client = await getTableClient(USERS_TABLE);
     const entity = await client.getEntity(userId, userId);
     return c.json(entityToUser(entity));
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error retrieving user:', error);
-    if (error.statusCode === 404) return c.json({ error: 'User not found' }, 404);
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'User not found' }, 404);
     return c.json({ error: 'Failed to retrieve user', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -156,9 +156,9 @@ usersRouter.patch('/:userId', async (c) => {
     await client.updateEntity(userToEntity(updatedUser), 'Merge');
     console.log(`Updated user: ${userId}`);
     return c.json(updatedUser);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error updating user:', error);
-    if (error.statusCode === 404) return c.json({ error: 'User not found' }, 404);
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'User not found' }, 404);
     return c.json({ error: 'Failed to update user', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });

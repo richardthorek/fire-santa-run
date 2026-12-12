@@ -33,8 +33,8 @@ async function fetchRouteEntity(brigadeId: string, routeId: string): Promise<any
   try {
     const client = await getTableClient(ROUTES_TABLE);
     return await client.getEntity(brigadeId, routeId);
-  } catch (err: any) {
-    if (err?.statusCode === 404) return null;
+  } catch (err: unknown) {
+    if ((err as { statusCode?: number } | undefined)?.statusCode === 404) return null;
     throw err;
   }
 }
@@ -43,8 +43,8 @@ async function fetchBrigadeEntity(brigadeId: string): Promise<any | null> {
   try {
     const client = await getTableClient(BRIGADES_TABLE);
     return await client.getEntity(brigadeId, brigadeId);
-  } catch (err: any) {
-    if (err?.statusCode === 404) return null;
+  } catch (err: unknown) {
+    if ((err as { statusCode?: number } | undefined)?.statusCode === 404) return null;
     throw err;
   }
 }

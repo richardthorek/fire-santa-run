@@ -160,7 +160,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
     try {
       if (isDevMode) {
         // Mock log in dev mode
-        console.log('[Analytics] Viewer session join (mock):', sessionIdRef.current);
+        console.info('[Analytics] Viewer session join (mock):', sessionIdRef.current);
       } else {
         await fetch(`${API_BASE_URL}/analytics/viewer-session`, {
           method: 'POST',
@@ -172,7 +172,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
             shareSource: shareSource || 'direct',
           }),
         });
-        console.log('[Analytics] Viewer session join logged:', sessionIdRef.current);
+        console.info('[Analytics] Viewer session join logged:', sessionIdRef.current);
       }
     } catch (error) {
       console.error('[Analytics] Failed to log viewer join:', error);
@@ -190,7 +190,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
     try {
       if (isDevMode) {
         // Mock log in dev mode
-        console.log('[Analytics] Viewer session leave (mock):', sessionIdRef.current, 'Duration:', viewDuration, 'seconds');
+        console.info('[Analytics] Viewer session leave (mock):', sessionIdRef.current, 'Duration:', viewDuration, 'seconds');
       } else {
         await fetch(`${API_BASE_URL}/analytics/viewer-session`, {
           method: 'POST',
@@ -202,7 +202,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
             viewDuration,
           }),
         });
-        console.log('[Analytics] Viewer session leave logged:', sessionIdRef.current, 'Duration:', viewDuration, 'seconds');
+        console.info('[Analytics] Viewer session leave logged:', sessionIdRef.current, 'Duration:', viewDuration, 'seconds');
       }
     } catch (error) {
       console.error('[Analytics] Failed to log viewer leave:', error);
@@ -276,7 +276,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
 
         broadcastChannelRef.current = channel;
         setState(prev => ({ ...prev, isConnected: true, isConnecting: false, connectionStatus: 'connected', error: null }));
-        console.log(`[Dev Mode] Connected to BroadcastChannel: ${channelName}`);
+        console.info(`[Dev Mode] Connected to BroadcastChannel: ${channelName}`);
 
         // Log viewer join
         await logViewerJoin();
@@ -310,7 +310,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
         ws.onopen = () => {
           setState(prev => ({ ...prev, isConnected: true, isConnecting: false, connectionStatus: 'connected', error: null }));
           reconnectAttemptsRef.current = 0;
-          console.log(`[Realtime] Connected for route: ${routeId}`);
+          console.info(`[Realtime] Connected for route: ${routeId}`);
           // The server pushes authoritative viewer counts over the socket, so
           // there is no polling here anymore.
           logViewerJoin();
@@ -347,7 +347,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
 
           // Attempt to reconnect (unless we're tearing down on purpose).
           if (!disposedRef.current) {
-            console.log('[Realtime] Connection lost, scheduling reconnect...');
+            console.warn('[Realtime] Connection lost, scheduling reconnect...');
             scheduleReconnect();
           } else {
             setState(prev => ({ ...prev, isConnected: false, isConnecting: false }));
@@ -444,7 +444,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
         // Development mode: Broadcast via BroadcastChannel
         if (broadcastChannelRef.current) {
           broadcastChannelRef.current.postMessage(location);
-          console.log('[Dev Mode] Broadcasted location:', location);
+          console.debug('[Dev Mode] Broadcasted location:', location);
         }
         return { ok: true };
       } else {
@@ -464,7 +464,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
           return { ok: false, status: response.status };
         }
 
-        console.log('[Production] Broadcasted location:', location);
+        console.debug('[Production] Broadcasted location:', location);
         return { ok: true };
       }
     } catch (error) {
