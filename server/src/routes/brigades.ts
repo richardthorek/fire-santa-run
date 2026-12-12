@@ -169,8 +169,8 @@ brigadesRouter.get('/:id', async (c) => {
     try {
       const entity = await client.getEntity(brigadeId, brigadeId);
       return c.json(toPublicBrigade(entity));
-    } catch (error: any) {
-      if (error.statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
+    } catch (error: unknown) {
+      if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
       throw error;
     }
   } catch (error) {
@@ -212,9 +212,9 @@ brigadesRouter.post('/', async (c) => {
     await client.createEntity(entity);
     console.log(`Created brigade: ${brigade.id}`);
     return c.json(brigade, 201);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating brigade:', error);
-    if (error.statusCode === 409) return c.json({ error: 'Brigade already exists' }, 409);
+    if ((error as { statusCode?: number }).statusCode === 409) return c.json({ error: 'Brigade already exists' }, 409);
     return c.json({ error: 'Failed to create brigade', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -253,9 +253,9 @@ brigadesRouter.put('/:id', async (c) => {
     await client.updateEntity(entity, 'Merge');
     console.log(`Updated brigade: ${brigadeId}`);
     return c.json(brigade);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error updating brigade:', error);
-    if (error.statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
     return c.json({ error: 'Failed to update brigade', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -271,9 +271,9 @@ brigadesRouter.delete('/:id', async (c) => {
     await client.deleteEntity(brigadeId, brigadeId);
     console.log(`Deleted brigade: ${brigadeId}`);
     return new Response(null, { status: 204 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error deleting brigade:', error);
-    if (error.statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
     return c.json({ error: 'Failed to delete brigade', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });

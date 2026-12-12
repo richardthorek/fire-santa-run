@@ -1,5 +1,7 @@
 # Performance Optimization Strategy
 
+> **Historical:** the `staticwebapp.config.json` and Azure Static Web Apps examples below are retained for history only. The current config is `server/src/app.ts` (Azure Container Apps + Hono).
+
 > **Stale, 2026-09:** this doc's SSR proposal predates the move to a single
 > `server/` (Hono) backend and the retirement of the local-only Azure
 > Functions app (`api/`) — a "new Azure Function" is no longer an option at

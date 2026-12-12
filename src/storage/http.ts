@@ -65,7 +65,7 @@ export class HttpStorageAdapter implements IStorageAdapter {
     try {
       return JSON.parse(text);
     } catch (err) {
-      throw new Error(`Failed to parse JSON response: ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(`Failed to parse JSON response: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }
   }
 

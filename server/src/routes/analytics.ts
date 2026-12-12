@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Hono } from 'hono';
 import { getTableClient, isDevMode } from '../utils/storage.js';
 import { validateToken, checkBrigadeAccess } from '../utils/auth.js';
@@ -108,7 +107,7 @@ analyticsRouter.post('/viewer-session', async (c) => {
     }
 
     return c.json({ success: true, sessionId }, 201);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error logging viewer session:', error);
     return c.json({
       error: 'Failed to log viewer session',
@@ -144,8 +143,8 @@ analyticsRouter.get('/routes/:routeId', async (c) => {
     }
     try {
       await routesClient.getEntity(brigadeId, routeId);
-    } catch (routeError: any) {
-      if (routeError?.statusCode === 404) {
+    } catch (routeError: unknown) {
+      if ((routeError as { statusCode?: number } | undefined)?.statusCode === 404) {
         return c.json({ error: 'Route not found' }, 404);
       }
       throw routeError;
@@ -271,7 +270,7 @@ analyticsRouter.get('/routes/:routeId', async (c) => {
 
     emitMetric('route_analytics_viewed', { routeId, brigadeId });
     return c.json(analytics, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching route analytics:', error);
     return c.json({
       error: 'Failed to fetch route analytics',
@@ -349,7 +348,7 @@ analyticsRouter.get('/routes/:routeId/viewer-count', async (c) => {
       count: activeCount,
       timestamp: new Date().toISOString()
     }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching viewer count:', error);
     return c.json({
       error: 'Failed to fetch viewer count',
@@ -393,8 +392,8 @@ analyticsRouter.get('/routes/:routeId/sessions', async (c) => {
     const routesClient = await getTableClient(ROUTES_TABLE);
     try {
       await routesClient.getEntity(brigadeId, routeId);
-    } catch (routeError: any) {
-      if (routeError?.statusCode === 404) {
+    } catch (routeError: unknown) {
+      if ((routeError as { statusCode?: number } | undefined)?.statusCode === 404) {
         return c.json({ error: 'Route not found' }, 404);
       }
       throw routeError;
@@ -425,7 +424,7 @@ analyticsRouter.get('/routes/:routeId/sessions', async (c) => {
     }
 
     return c.json({ sessions: sessionList, count: sessionList.length }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error fetching viewer sessions:', error);
     return c.json({
       error: 'Failed to fetch viewer sessions',

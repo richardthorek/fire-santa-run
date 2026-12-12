@@ -4,7 +4,6 @@ import { Gift, Wrench, Home, Search } from 'lucide-react';
 import './App.css';
 import { useAuth, useBrigade } from './context';
 import { storageAdapter } from './storage';
-import { initializeMockData } from './utils/mockData';
 import { useRoutes, useServiceWorker } from './hooks';
 // Imported from their own modules (not the components barrel) so the entry
 // chunk doesn't pull map-heavy components — the barrel re-exports MapView and
@@ -90,6 +89,8 @@ function App() {
     const init = async () => {
       if (isDevMode && !initialized) {
         try {
+          // Dev-only: loaded on demand so the mock data stays out of the entry chunk.
+          const { initializeMockData } = await import('./utils/mockData');
           await initializeMockData(
             storageAdapter.saveBrigade.bind(storageAdapter),
             storageAdapter.saveRoute.bind(storageAdapter)

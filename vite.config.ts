@@ -61,7 +61,7 @@ export default defineConfig(( env: ConfigEnv ): UserConfig => {
           // front burns bandwidth on pages that never open a map. The service
           // worker's runtime CacheFirst route for scripts caches them on first
           // real use instead.
-          globIgnores: ['**/assets/mapbox-*.js', '**/assets/azure-data-*.js'],
+          globIgnores: ['**/assets/mapbox-*.js', '**/assets/azure-*.js'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MB
         },
         // Service worker is only active in production builds

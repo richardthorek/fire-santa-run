@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { validateToken, checkBrigadeAccess } from '../utils/auth.js';
 import { getTableClient, isDevMode } from '../utils/storage.js';
 import { PUBLIC_ROUTE_STATUSES } from '../utils/routeVisibility.js';
@@ -215,7 +215,7 @@ function validateRoutePayload(route: any): string | null {
  * send, or null to proceed.
  */
 async function moderateRoute(
-  c: any,
+  c: Context,
   route: any,
   actorEmail: string,
 ): Promise<Response | null> {
@@ -292,8 +292,8 @@ routesRouter.get('/:id', async (c) => {
         if (isMember) return c.json(route);
         if (PUBLIC_ROUTE_STATUSES.has(route.status)) return c.json(redactForPublic(route));
         return c.json({ error: 'Route not found' }, 404);
-      } catch (error: any) {
-        if (error.statusCode === 404) return c.json({ error: 'Route not found' }, 404);
+      } catch (error: unknown) {
+        if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
         throw error;
       }
     }
@@ -355,9 +355,9 @@ routesRouter.post('/', async (c) => {
     console.log(`Created route: ${route.id} for brigade: ${route.brigadeId} by user: ${authResult.userId}`);
     emitMetric('route_created', { routeId: route.id, brigadeId: route.brigadeId });
     return c.json(route, 201);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating route:', error);
-    if (error.statusCode === 409) return c.json({ error: 'Route already exists' }, 409);
+    if ((error as { statusCode?: number }).statusCode === 409) return c.json({ error: 'Route already exists' }, 409);
     return c.json({ error: 'Failed to create route', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -424,9 +424,9 @@ routesRouter.put('/:id', async (c) => {
     await client.updateEntity(routeToEntity(merged), 'Merge');
     console.log(`Updated route: ${routeId} for brigade: ${route.brigadeId} by user: ${authResult.userId}`);
     return c.json(merged);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error updating route:', error);
-    if (error.statusCode === 404) return c.json({ error: 'Route not found' }, 404);
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
     return c.json({ error: 'Failed to update route', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -451,17 +451,17 @@ routesRouter.delete('/:id', async (c) => {
           : 'This run is published and public — it can\'t be deleted while published.';
         return c.json({ error: 'Route cannot be deleted', message }, 409);
       }
-    } catch (error: any) {
-      if (error.statusCode === 404) return c.json({ error: 'Route not found' }, 404);
+    } catch (error: unknown) {
+      if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
       throw error;
     }
 
     await client.deleteEntity(brigadeId, routeId);
     console.log(`Deleted route: ${routeId} for brigade: ${brigadeId} by user: ${authResult.userId}`);
     return new Response(null, { status: 204 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error deleting route:', error);
-    if (error.statusCode === 404) return c.json({ error: 'Route not found' }, 404);
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
     return c.json({ error: 'Failed to delete route', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
@@ -490,7 +490,7 @@ routesRouter.post('/:id/run-plan-email', async (c) => {
     const result = await sendPlan(plan, to);
     if (!result.sent) return c.json({ error: 'Not sent', message: result.reason }, 502);
     return c.json({ sent: true, to }, 200);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error sending run plan email:', error);
     return c.json({ error: 'Failed to send run plan email', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
@@ -519,7 +519,7 @@ routesRouter.get('/:id/run-plan.pdf', async (c) => {
         'Cache-Control': 'no-store',
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error building run plan PDF:', error);
     return c.json({ error: 'Failed to build run plan PDF', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }

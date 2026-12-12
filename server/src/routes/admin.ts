@@ -149,8 +149,8 @@ adminRouter.get('/brigades/:id', async (c) => {
         createdAt: e.createdAt || '',
         updatedAt: e.updatedAt || '',
       });
-    } catch (err: any) {
-      if (err.statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
+    } catch (err: unknown) {
+      if ((err as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
       throw err;
     }
   } catch (error) {
@@ -176,8 +176,8 @@ adminRouter.put('/brigades/:id', async (c) => {
     await client.updateEntity(entity, 'Merge');
     console.log(`[admin] ${adminEmail(c)} edited brigade ${id} (${Object.keys(entity).filter((k) => !['partitionKey', 'rowKey', 'updatedAt'].includes(k)).join(', ')})`);
     return c.json({ ok: true });
-  } catch (error: any) {
-    if (error.statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
+  } catch (error: unknown) {
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Brigade not found' }, 404);
     console.error('[admin] edit brigade failed:', error);
     return c.json({ error: 'Failed to edit brigade' }, 500);
   }
@@ -217,8 +217,8 @@ adminRouter.delete('/brigades/:id', async (c) => {
     try {
       await brigadesClient.deleteEntity(id, id);
       removed.brigade = 1;
-    } catch (err: any) {
-      if (err.statusCode !== 404) throw err;
+    } catch (err: unknown) {
+      if ((err as { statusCode?: number }).statusCode !== 404) throw err;
     }
 
     console.log(`[admin] ${adminEmail(c)} deleted brigade ${id}: ${JSON.stringify(removed)}`);
@@ -278,8 +278,8 @@ adminRouter.post('/routes/:id/unpublish', async (c) => {
     await client.updateEntity({ partitionKey: brigadeId, rowKey: id, status: 'draft' }, 'Merge');
     console.log(`[admin] ${adminEmail(c)} unpublished route ${id} (brigade ${brigadeId})`);
     return c.json({ ok: true });
-  } catch (error: any) {
-    if (error.statusCode === 404) return c.json({ error: 'Route not found' }, 404);
+  } catch (error: unknown) {
+    if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
     console.error('[admin] unpublish route failed:', error);
     return c.json({ error: 'Failed to unpublish route' }, 500);
   }
@@ -302,8 +302,8 @@ adminRouter.delete('/routes/:id', async (c) => {
     }
     try {
       await routesClient.deleteEntity(brigadeId, id);
-    } catch (err: any) {
-      if (err.statusCode !== 404) throw err;
+    } catch (err: unknown) {
+      if ((err as { statusCode?: number }).statusCode !== 404) throw err;
     }
     console.log(`[admin] ${adminEmail(c)} deleted route ${id} (brigade ${brigadeId}, ${viewerSessions} viewer sessions)`);
     return c.json({ ok: true, removed: { route: 1, viewerSessions } });
