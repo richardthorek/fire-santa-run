@@ -5,7 +5,7 @@ import { useRoutes, useRouteEditor } from '../hooks';
 import { useTemplates } from '../hooks/useTemplates';
 import { useEditingPresence } from '../hooks/useEditingPresence';
 import { MapView, WaypointList, AddressSearch, ShareModal, EntitlementGate } from '../components';
-import { createNewRoute, generateShareableLink, canPublishRoute, getPublishBlockReason, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS } from '../utils/routeHelpers';
+import { createNewRoute, generateShareableLink, canPublishRoute, getPublishBlockReason, isDateInPast, generateWaypointId, generateTemplateId, DEFAULT_NAVIGATION_SETTINGS, retimeWaypointsToStart } from '../utils/routeHelpers';
 import { reverseGeocode, getDirections, type GeocodingResult } from '../utils/mapbox';
 import { formatDistance, formatDuration } from '../utils/mapbox';
 import { BREAKPOINTS, COLORS, Z_INDEX, MAP_LAYOUT } from '../utils/constants';
@@ -299,13 +299,14 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
         }
       }
 
-      const routeToSave: Route = {
+      // Keep stop times on the route's current start time (see retimeWaypointsToStart).
+      const routeToSave: Route = retimeWaypointsToStart({
         ...route,
         ...plannedPath,
         status: shouldPublish ? 'published' : route.status,
         publishedAt: shouldPublish && !route.publishedAt ? new Date().toISOString() : route.publishedAt,
         shareableLink: shouldPublish ? generateShareableLink(route.id) : route.shareableLink,
-      };
+      });
 
       await saveRoute(routeToSave);
       markSaved();

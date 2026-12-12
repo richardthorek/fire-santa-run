@@ -1,6 +1,6 @@
 /**
  * SharePanel component
- * Displays shareable link, QR code, and social media share buttons
+ * Displays the shareable link, QR code, and a copyable share message
  * For published routes only
  */
 
@@ -17,6 +17,7 @@ export interface SharePanelProps {
 
 export function SharePanel({ route, showPrintButton = true, compact = false }: SharePanelProps) {
   const [copySuccess, setCopySuccess] = useState(false);
+  const [copyTextSuccess, setCopyTextSuccess] = useState(false);
   const qrRef = useRef<HTMLDivElement>(null);
 
   const shareableLink = route.shareableLink || `${window.location.origin}/track/${route.id}`;
@@ -28,6 +29,13 @@ export function SharePanel({ route, showPrintButton = true, compact = false }: S
       return () => clearTimeout(timer);
     }
   }, [copySuccess]);
+
+  useEffect(() => {
+    if (copyTextSuccess) {
+      const timer = setTimeout(() => setCopyTextSuccess(false), 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [copyTextSuccess]);
 
   const handleCopyLink = async () => {
     try {
@@ -107,21 +115,24 @@ export function SharePanel({ route, showPrintButton = true, compact = false }: S
     });
   };
 
-  const shareToTwitter = () => {
-    const text = `🎅 Track Santa in real-time for ${route.name}! Join us on ${route.date}`;
-    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareableLink)}`;
-    window.open(url, '_blank', 'width=550,height=420');
-  };
+  // Plain-text summary the organiser can paste into any app (SMS, email, group chat, post).
+  const runDate = new Date(`${route.date}T00:00:00`);
+  const whenText = Number.isNaN(runDate.getTime())
+    ? `${route.date} at ${route.startTime}`
+    : `${runDate.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} at ${route.startTime}`;
+  const shareText = [
+    `🎅 Track Santa live for ${route.name}!`,
+    `When: ${whenText}`,
+    `Follow the run: ${shareableLink}`,
+  ].join('\n');
 
-  const shareToFacebook = () => {
-    const url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareableLink)}`;
-    window.open(url, '_blank', 'width=550,height=420');
-  };
-
-  const shareToWhatsApp = () => {
-    const text = `🎅 Track Santa in real-time for ${route.name}! ${shareableLink}`;
-    const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+  const handleCopyText = async () => {
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopyTextSuccess(true);
+    } catch (err) {
+      console.error('Failed to copy share text:', err);
+    }
   };
 
   return (
@@ -257,86 +268,55 @@ export function SharePanel({ route, showPrintButton = true, compact = false }: S
         )}
       </div>
 
-      {/* Social Media Share Buttons */}
+      {/* Copyable share message (works in any app; no platform-specific links) */}
       <div style={{
         borderTop: `1px solid ${COLORS.neutral200}`,
         paddingTop: '1rem',
       }}>
         <p style={{
           margin: 0,
-          marginBottom: '0.75rem',
+          marginBottom: '0.5rem',
           color: COLORS.neutral700,
           fontSize: '0.875rem',
           fontWeight: 600,
         }}>
-          Share on social media:
+          Share message
         </p>
-        <div style={{
-          display: 'flex',
-          gap: '0.5rem',
-          flexWrap: 'wrap',
-        }}>
-          <button
-            onClick={shareToTwitter}
-            style={{
-              flex: 1,
-              minWidth: '90px',
-              padding: '0.65rem 1rem',
-              backgroundColor: '#1DA1F2',
-              color: 'white',
-              border: 'none',
-              borderRadius: FLOATING_PANEL.borderRadius.button,
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'opacity 0.2s',
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.9'}
-            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-          >
-            🐦 Twitter
-          </button>
-          <button
-            onClick={shareToFacebook}
-            style={{
-              flex: 1,
-              minWidth: '90px',
-              padding: '0.65rem 1rem',
-              backgroundColor: '#1877F2',
-              color: 'white',
-              border: 'none',
-              borderRadius: FLOATING_PANEL.borderRadius.button,
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'opacity 0.2s',
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.9'}
-            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-          >
-            📘 Facebook
-          </button>
-          <button
-            onClick={shareToWhatsApp}
-            style={{
-              flex: 1,
-              minWidth: '90px',
-              padding: '0.65rem 1rem',
-              backgroundColor: '#25D366',
-              color: 'white',
-              border: 'none',
-              borderRadius: FLOATING_PANEL.borderRadius.button,
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'opacity 0.2s',
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.9'}
-            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-          >
-            💬 WhatsApp
-          </button>
-        </div>
+        <textarea
+          readOnly
+          value={shareText}
+          rows={3}
+          style={{
+            width: '100%',
+            boxSizing: 'border-box',
+            padding: '0.75rem',
+            borderRadius: '8px',
+            border: `1px solid ${COLORS.neutral200}`,
+            backgroundColor: COLORS.neutral100,
+            color: COLORS.neutral900,
+            fontSize: '0.875rem',
+            fontFamily: 'inherit',
+            resize: 'vertical',
+          }}
+        />
+        <button
+          onClick={handleCopyText}
+          style={{
+            marginTop: '0.5rem',
+            width: '100%',
+            padding: '0.65rem 1rem',
+            backgroundColor: copyTextSuccess ? COLORS.christmasGreen : COLORS.skyBlue,
+            color: 'white',
+            border: 'none',
+            borderRadius: FLOATING_PANEL.borderRadius.button,
+            fontSize: '0.875rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            transition: 'all 0.2s',
+          }}
+        >
+          {copyTextSuccess ? '✓ Message copied!' : '📋 Copy message'}
+        </button>
       </div>
     </div>
   );

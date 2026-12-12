@@ -720,3 +720,33 @@ export function getRunReadiness(route: Route): { label: string; done: boolean }[
     { label: 'Tracking link and poster ready to share', done: !!route.shareableLink },
   ];
 }
+
+/**
+ * Move the stored per-stop arrival times so the first stop lands on the
+ * route's current date and start time (in the route's time zone).
+ *
+ * Stop times are only recalculated when a route is re-planned. Changing the
+ * start time or date on its own leaves them on the old schedule, so the
+ * header shows the new time while the stops show the old one. Shifting every
+ * stop by the same amount keeps the planned gaps between them.
+ */
+export function retimeWaypointsToStart(route: Route): Route {
+  const first = route.waypoints[0];
+  if (!first?.estimatedArrival || !route.date || !route.startTime) return route;
+
+  const target = zonedDateTimeToEpoch(route.date, route.startTime, route.timeZone ?? DEFAULT_ROUTE_TIME_ZONE);
+  const current = Date.parse(first.estimatedArrival);
+  if (Number.isNaN(target) || Number.isNaN(current)) return route;
+
+  const shiftMs = target - current;
+  if (shiftMs === 0) return route;
+
+  return {
+    ...route,
+    waypoints: route.waypoints.map((wp) =>
+      wp.estimatedArrival
+        ? { ...wp, estimatedArrival: new Date(Date.parse(wp.estimatedArrival) + shiftMs).toISOString() }
+        : wp,
+    ),
+  };
+}

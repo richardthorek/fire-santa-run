@@ -11,6 +11,11 @@ function readBrandToken(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
+function readRouteCasingColor(): string {
+  const isDark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+  return isDark ? readBrandToken('--bg-card', '#121A29') : '#FFFFFF';
+}
+
 interface UseRouteOverlaysOptions {
   mapRef: RefObject<mapboxgl.Map | null>;
   mapLoaded: boolean;
@@ -121,7 +126,10 @@ export function useRouteOverlays({
       source: 'route',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#FFFFFF',
+        // The casing is the white outline behind the red dashes. On the dark
+        // tracker it switches to the dark surface so it does not read as a
+        // dark line on a dark map; the red stripes stay red in both themes.
+        'line-color': readRouteCasingColor(),
         'line-width': 12,
         'line-opacity': 1,
       },
