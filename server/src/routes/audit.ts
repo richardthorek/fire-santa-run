@@ -9,7 +9,7 @@ auditRouter.post('/batch', async (c) => {
   interface AuditBatch {
     logs?: unknown[];
   }
-  const body = await c.req.json().catch((): AuditBatch => ({}));
+  const body = await c.req.json<AuditBatch>().catch((): AuditBatch => ({}));
   const logs = Array.isArray(body?.logs) ? body.logs : [];
 
   if (logs.length === 0) {
