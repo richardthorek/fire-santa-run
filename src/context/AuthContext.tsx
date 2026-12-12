@@ -83,11 +83,26 @@ function sessionToUser(session: SuiteSession): User {
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const isDevMode = import.meta.env.VITE_DEV_MODE === 'true';
-  const [isLoading, setIsLoading] = useState(true);
-  const [user, setUser] = useState<User | null>(null);
-  const [santaRunEnabled, setSantaRunEnabled] = useState(false);
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
-  const [organizationName, setOrganizationName] = useState<string | null>(null);
+  // Dev mode starts already signed in with a mock identity. Seeding that via
+  // lazy initial state (rather than a setState in the effect below) means the
+  // first render has the same values the effect used to apply one commit later.
+  const [isLoading, setIsLoading] = useState(!isDevMode);
+  const [user, setUser] = useState<User | null>(() =>
+    isDevMode
+      ? {
+          id: 'dev-user-1',
+          email: 'dev@example.com',
+          name: 'Development User',
+          brigadeId: import.meta.env.VITE_MOCK_BRIGADE_ID || 'dev-brigade-1',
+          role: 'admin',
+        }
+      : null,
+  );
+  const [santaRunEnabled, setSantaRunEnabled] = useState(isDevMode);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(isDevMode);
+  const [organizationName, setOrganizationName] = useState<string | null>(
+    isDevMode ? 'Development Brigade' : null,
+  );
   const [planCode, setPlanCode] = useState<string | null>(null);
   const [memberships, setMemberships] = useState<AuthMembership[]>([]);
 
@@ -110,21 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (isDevMode) {
-      const mockBrigadeId = import.meta.env.VITE_MOCK_BRIGADE_ID || 'dev-brigade-1';
-      setUser({
-        id: 'dev-user-1',
-        email: 'dev@example.com',
-        name: 'Development User',
-        brigadeId: mockBrigadeId,
-        role: 'admin',
-      });
-      setSantaRunEnabled(true);
-      setIsPlatformAdmin(true);
-      setOrganizationName('Development Brigade');
-      setIsLoading(false);
-      return;
-    }
+    if (isDevMode) return;
 
     let cancelled = false;
 

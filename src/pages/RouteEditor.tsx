@@ -103,13 +103,15 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
   }, [brigade]);
 
   // Memoize brigade station info to avoid recreating object on every render
+  const stationCoordinates = brigade?.stationCoordinates;
+  const stationName = brigade?.name;
   const brigadeStation = useMemo(() => {
-    if (!brigade?.stationCoordinates) return undefined;
+    if (!stationCoordinates || stationName === undefined) return undefined;
     return {
-      coordinates: brigade.stationCoordinates,
-      name: brigade.name,
+      coordinates: stationCoordinates,
+      name: stationName,
     };
-  }, [brigade?.stationCoordinates, brigade?.name]);
+  }, [stationCoordinates, stationName]);
 
   const {
     route,

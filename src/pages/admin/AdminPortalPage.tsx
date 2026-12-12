@@ -51,30 +51,45 @@ function useResource<T>(loader: () => Promise<T>, resetKey: string | number = ''
     loaderRef.current = loader;
   });
 
-  const [state, setState] = useState<{ data: T | null; loading: boolean; error: string | null }>({
+  // `settledKey` records which request the stored result belongs to. While a
+  // newer request is pending, `loading` is derived from that mismatch, so no
+  // setState is needed at the start of the effect. The previous data is kept
+  // until the new result arrives, as before.
+  const [state, setState] = useState<{ settledKey: string | null; data: T | null; error: string | null }>({
+    settledKey: null,
     data: null,
-    loading: true,
     error: null,
   });
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const requestKey = `${nonce}|${resetKey}`;
+  const loading = state.settledKey !== requestKey;
 
   useEffect(() => {
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true, error: null }));
     loaderRef.current()
       .then((d) => {
-        if (!cancelled) setState({ data: d, loading: false, error: null });
+        if (!cancelled) setState({ settledKey: requestKey, data: d, error: null });
       })
       .catch((e) => {
-        if (!cancelled) setState({ data: null, loading: false, error: e instanceof Error ? e.message : 'Failed to load' });
+        if (!cancelled)
+          setState({
+            settledKey: requestKey,
+            data: null,
+            error: e instanceof Error ? e.message : 'Failed to load',
+          });
       });
     return () => {
       cancelled = true;
     };
-  }, [nonce, resetKey]);
+  }, [requestKey]);
 
-  return { ...state, reload };
+  return {
+    data: state.data,
+    error: loading ? null : state.error,
+    loading,
+    reload,
+  };
 }
 
 export function AdminPortalPage() {
