@@ -5,7 +5,6 @@ import { SEO, AppLayout } from '../components';
 import { useBrigade } from '../context';
 import type { RouteAnalytics } from '../types';
 import { formatDuration } from '../utils/mapbox';
-import { generateMockAnalytics } from '../utils/mockData';
 import { getApiAuthHeaders } from '../auth/apiToken';
 
 const COLORS = ['#D32F2F', '#FFA726', '#43A047', '#1976D2', '#7B1FA2', '#00796B'];
@@ -28,7 +27,8 @@ export function AnalyticsDashboard() {
         const isDevMode = import.meta.env.VITE_DEV_MODE === 'true';
 
         if (isDevMode) {
-          // Use mock analytics in dev mode
+          // Use mock analytics in dev mode (loaded on demand, keeps it out of the main bundle)
+          const { generateMockAnalytics } = await import('../utils/mockData');
           const mockData = generateMockAnalytics(routeId);
           setAnalytics(mockData);
         } else {
