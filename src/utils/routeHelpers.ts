@@ -628,7 +628,15 @@ export function filterRoutes(route: Route, filters: RouteFilterOptions): boolean
 /**
  * Sort options for route sorting
  */
-export type RouteSortField = 'date' | 'name' | 'distance' | 'views' | 'created';
+export type RouteSortField = 'upcoming' | 'date' | 'name' | 'distance' | 'views' | 'created';
+
+/** Local calendar date as YYYY-MM-DD, matching how route.date is stored. */
+function localDateKey(now: Date): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 export type RouteSortOrder = 'asc' | 'desc';
 
 export interface RouteSortOptions {
@@ -639,9 +647,24 @@ export interface RouteSortOptions {
 /**
  * Sort routes based on sort options
  */
-export function sortRoutes(routes: Route[], sortOptions: RouteSortOptions): Route[] {
+export function sortRoutes(routes: Route[], sortOptions: RouteSortOptions, now: Date = new Date()): Route[] {
   const { field, order } = sortOptions;
   const multiplier = order === 'asc' ? 1 : -1;
+
+  if (field === 'upcoming') {
+    // Live runs first, then runs from today onward (soonest first), then
+    // past or undated runs (most recent first).
+    const today = localDateKey(now);
+    const key = (r: Route) => `${r.date} ${r.startTime || '00:00'}`;
+    const group = (r: Route) => (r.status === 'active' ? 0 : r.date && r.date >= today ? 1 : 2);
+    return [...routes].sort((a, b) => {
+      const ga = group(a);
+      const gb = group(b);
+      if (ga !== gb) return ga - gb;
+      const cmp = key(a).localeCompare(key(b));
+      return ga === 2 ? -cmp : cmp;
+    });
+  }
 
   return [...routes].sort((a, b) => {
     let comparison: number;
@@ -712,12 +735,37 @@ export function findNextRun(routes: Route[], now: Date = new Date()): Route | nu
   return next;
 }
 
+/**
+ * One date/time format for run cards and the next-run hero:
+ * "Thu 24 Dec 2026 · 7:00 pm". Dates are read as calendar dates (no UTC shift).
+ */
+export function formatRouteDateTime(date?: string, startTime?: string): string {
+  const match = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
+  let datePart = 'No date set';
+  if (match) {
+    const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    const weekday = d.toLocaleDateString('en-AU', { weekday: 'short' });
+    const month = d.toLocaleDateString('en-AU', { month: 'short' });
+    datePart = `${weekday} ${d.getDate()} ${month} ${d.getFullYear()}`;
+  }
+  const time = startTime ? /^(\d{1,2}):(\d{2})/.exec(startTime) : null;
+  if (!time) return datePart;
+  const hours = Number(time[1]);
+  const suffix = hours >= 12 ? 'pm' : 'am';
+  const h12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${datePart} · ${h12}:${time[2]} ${suffix}`;
+}
+
 /** What still needs doing before a run can go ahead, in the order an organiser meets it. */
 export function getRunReadiness(route: Route): { label: string; done: boolean }[] {
   return [
     { label: 'Driving path planned from your stops', done: hasPlannedPath(route) },
     { label: 'At least two stops', done: route.waypoints.length >= 2 },
-    { label: 'Tracking link and poster ready to share', done: !!route.shareableLink },
+    // The public tracking page and poster exist as soon as the run is published.
+    {
+      label: 'Tracking link and poster ready to share',
+      done: route.status === 'published' || route.status === 'active' || route.status === 'completed',
+    },
   ];
 }
 

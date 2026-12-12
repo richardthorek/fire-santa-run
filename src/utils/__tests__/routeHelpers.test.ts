@@ -11,6 +11,7 @@ import {
   routeEditNeedsPublicWarning,
   canPublishRoute,
   findNextRun,
+  formatRouteDateTime,
   getRunReadiness,
   getPublishBlockReason,
   isDateInPast,
@@ -901,9 +902,43 @@ describe('findNextRun', () => {
 });
 
 describe('getRunReadiness', () => {
+  const route = { id: 'r', brigadeId: 'b', name: 'Run', description: '', date: '2026-12-24', startTime: '19:00', status: 'draft' as const, waypoints: [], createdAt: '2026-01-01T00:00:00Z' };
+
   it('lists what is still missing, in order', () => {
-    const route = { id: 'r', brigadeId: 'b', name: 'Run', description: '', date: '2026-12-24', startTime: '19:00', status: 'published' as const, waypoints: [], createdAt: '2026-01-01T00:00:00Z' };
-    const readiness = getRunReadiness(route);
-    expect(readiness.map(item => item.done)).toEqual([false, false, false]);
+    expect(getRunReadiness(route).map(item => item.done)).toEqual([false, false, false]);
+  });
+
+  it('marks the tracking link and poster done once the run is published', () => {
+    const readiness = getRunReadiness({ ...route, status: 'published' as const });
+    expect(readiness[2]).toEqual({ label: 'Tracking link and poster ready to share', done: true });
+  });
+});
+
+describe('formatRouteDateTime', () => {
+  it('formats date and 24h start time consistently', () => {
+    expect(formatRouteDateTime('2026-12-24', '19:00')).toBe('Thu 24 Dec 2026 · 7:00 pm');
+    expect(formatRouteDateTime('2026-12-24', '00:30')).toBe('Thu 24 Dec 2026 · 12:30 am');
+  });
+
+  it('handles missing parts', () => {
+    expect(formatRouteDateTime('2026-12-24')).toBe('Thu 24 Dec 2026');
+    expect(formatRouteDateTime('', '')).toBe('No date set');
+  });
+});
+
+describe('sortRoutes upcoming', () => {
+  const base = { brigadeId: 'b', name: 'Run', description: '', status: 'published' as const, waypoints: [], createdAt: '2026-01-01T00:00:00Z', startTime: '19:00' };
+  const now = new Date(2026, 11, 12, 12, 0, 0);
+
+  it('puts live runs first, then soonest upcoming, then most recent past', () => {
+    const routes = [
+      { ...base, id: 'old', date: '2025-12-24' },
+      { ...base, id: 'later', date: '2026-12-31' },
+      { ...base, id: 'recentPast', date: '2026-12-01' },
+      { ...base, id: 'soon', date: '2026-12-20' },
+      { ...base, id: 'live', status: 'active' as const, date: '2026-12-10' },
+    ];
+    expect(sortRoutes(routes, { field: 'upcoming', order: 'asc' }, now).map(r => r.id))
+      .toEqual(['live', 'soon', 'later', 'recentPast', 'old']);
   });
 });

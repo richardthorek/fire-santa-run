@@ -212,11 +212,15 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
    * end and duration so it behaves like a fresh route at the chosen stage.
    */
   const resetRun = async (target: 'draft' | 'published') => {
-    if (!route) return;
+    // A live run must be ended first; reset is only for an ended run.
+    if (!route || route.status === 'active') return;
     const label = target === 'draft' ? 'draft' : 'published';
+    const publicEffect = target === 'draft'
+      ? 'The public tracking page and QR code will stop working until you publish the run again.'
+      : 'The public tracking page will show this run as upcoming again instead of finished.';
     const ok = await dialog.confirm({
       title: `Reset to ${label}?`,
-      message: `Its start time, end time and duration will be cleared.${route.status === 'active' ? ' The run is live, so the public tracking page will stop showing it.' : ''}`,
+      message: `Its start time, end time and duration will be cleared. ${publicEffect}`,
       confirmLabel: `Reset to ${label}`,
       danger: true,
     });
@@ -918,10 +922,13 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 begins) — no separate "start" action here, so there's only
                 ever one path to going live. */}
 
-            {(route.status === 'active' || route.status === 'completed') && (
+            {/* Reset is only for an ended run. A live (active) run must be
+                ended first, so the public never sees Santa vanish mid-run. */}
+            {route.status === 'completed' && (
               <>
                 <button
                   onClick={() => resetRun('published')}
+                  title="Clear the run times and show the run as upcoming again on the public page"
                   style={{
                     flex: 1,
                     minWidth: '140px',
@@ -939,6 +946,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
                 </button>
                 <button
                   onClick={() => resetRun('draft')}
+                  title="Clear the run times and take the public page and QR code offline"
                   style={{
                     flex: 1,
                     minWidth: '140px',
