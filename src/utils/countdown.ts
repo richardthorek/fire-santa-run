@@ -78,6 +78,23 @@ export function padCountdownUnit(value: number): string {
   return String(value).padStart(2, '0');
 }
 
+/**
+ * A short, one-line countdown for compact UI such as the dashboard's "Up next"
+ * strip: "in 3d 4h", "in 5h 12m", "in 7m 30s", or "Starting now" at zero.
+ * Shows the two most useful units only.
+ */
+export function formatCountdownCompact(totalMs: number): string {
+  if (!Number.isFinite(totalMs) || totalMs <= 0) return 'Starting now';
+  const totalSeconds = Math.floor(totalMs / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `in ${days}d ${hours}h`;
+  if (hours > 0) return `in ${hours}h ${minutes}m`;
+  return `in ${minutes}m ${seconds}s`;
+}
+
 /** The zone the viewer's device is set to, e.g. 'Australia/Adelaide'. */
 export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;

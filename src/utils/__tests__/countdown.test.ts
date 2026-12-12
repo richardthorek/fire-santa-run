@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getCountdownTime, padCountdownUnit, formatRouteStartDateTime, formatEventStartInEventZone, zonedDateTimeToEpoch } from '../countdown';
+import { getCountdownTime, padCountdownUnit, formatCountdownCompact, formatRouteStartDateTime, formatEventStartInEventZone, zonedDateTimeToEpoch } from '../countdown';
 
 /** The fake clocks above are local wall-clock times, so these tests read the start in the machine's zone. */
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -183,5 +183,22 @@ describe('daylight saving', () => {
   it('keeps a 7pm July run at 7pm on the day, on standard time', () => {
     const epoch = zonedDateTimeToEpoch('2026-07-01', '19:00', 'Australia/Sydney');
     expect(new Date(epoch).toISOString()).toBe('2026-07-01T09:00:00.000Z');
+  });
+});
+
+describe('formatCountdownCompact', () => {
+  it('shows days and hours when a day or more remains', () => {
+    expect(formatCountdownCompact(((3 * 24 + 4) * 3600 + 59) * 1000)).toBe('in 3d 4h');
+  });
+  it('shows hours and minutes under a day', () => {
+    expect(formatCountdownCompact((5 * 3600 + 12 * 60 + 30) * 1000)).toBe('in 5h 12m');
+  });
+  it('shows minutes and seconds under an hour', () => {
+    expect(formatCountdownCompact((7 * 60 + 30) * 1000)).toBe('in 7m 30s');
+  });
+  it('says starting now at zero or for bad input', () => {
+    expect(formatCountdownCompact(0)).toBe('Starting now');
+    expect(formatCountdownCompact(-5)).toBe('Starting now');
+    expect(formatCountdownCompact(Number.NaN)).toBe('Starting now');
   });
 });

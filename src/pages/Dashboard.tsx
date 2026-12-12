@@ -1,8 +1,9 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useId, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Download, FolderOpen, MoreHorizontal, Plus, Settings, SlidersHorizontal, Upload } from 'lucide-react';
 import { useRoutes } from '../hooks';
 import { useDialog } from '../components/ui/dialogContext';
-import { RouteStatusBadge, ShareModal, SEO, DashboardSkeleton, AppLayout, HighlightedText, OnboardingChecklist, ImportModal, ExportMenu, EntitlementBanner, NextRunHero } from '../components';
+import { RouteStatusBadge, ShareModal, SEO, DashboardSkeleton, AppLayout, HighlightedText, OnboardingChecklist, ImportModal, ExportMenu, EntitlementBanner, NextRunStrip } from '../components';
 import type { Route, RouteStatus } from '../types';
 import { formatDistance, formatDuration } from '../utils/mapbox';
 import { primeGeolocationPermission } from '../utils/primeGeolocation';
@@ -20,28 +21,106 @@ import {
   type RouteSortOptions,
 } from '../utils/routeHelpers';
 import { useBrigade } from '../context';
-import { COLORS } from '../utils/constants';
+import './Dashboard.css';
 
 /** Upcoming runs first (live, then soonest), past runs after. */
 const DEFAULT_SORT: RouteSortOptions = { field: 'upcoming', order: 'asc' };
 
-/** Low-emphasis style for the secondary toolbar (Templates, Import, Export, Settings). */
-const secondaryActionStyle: React.CSSProperties = {
-  padding: '0.5rem 0.875rem',
-  minHeight: '44px',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '0.375rem',
-  background: 'transparent',
-  color: 'var(--neutral-700)',
-  textDecoration: 'none',
-  border: '1px solid var(--neutral-300)',
-  borderRadius: 'var(--border-radius-xs)',
-  fontWeight: 600,
-  fontFamily: 'var(--font-body)',
-  fontSize: '0.875rem',
-  cursor: 'pointer',
-};
+interface RouteActionsMenuProps {
+  brigadeId?: string;
+  onImport: () => void;
+  onExport: () => void;
+}
+
+/**
+ * One overflow menu for the less frequent route actions: template library,
+ * import, export and brigade settings. A disclosure (button + list) that
+ * closes on Escape, on an outside click and after choosing an item.
+ */
+function RouteActionsMenu({ brigadeId, onImport, onExport }: RouteActionsMenuProps) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const close = () => setOpen(false);
+
+  return (
+    <div className="dash-menu" ref={wrapperRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="ui-btn ui-btn--secondary ui-btn--sm"
+        aria-label="More route actions"
+        title="Templates, import, export and settings"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(v => !v)}
+      >
+        <MoreHorizontal size={20} aria-hidden="true" />
+      </button>
+      <ul id={listId} className="dash-menu__list" hidden={!open}>
+        <li>
+          <Link to="/templates" className="dash-menu__item" aria-label="Browse route template library" onClick={close}>
+            <FolderOpen size={18} aria-hidden="true" /> Templates
+          </Link>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="dash-menu__item"
+            aria-label="Import routes from a backup, GPX or KML file"
+            onClick={() => { close(); onImport(); }}
+          >
+            <Upload size={18} aria-hidden="true" /> Import
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="dash-menu__item"
+            aria-label="Export all brigade routes"
+            onClick={() => { close(); onExport(); }}
+          >
+            <Download size={18} aria-hidden="true" /> Export
+          </button>
+        </li>
+        {brigadeId && (
+          <li>
+            <Link to={`/dashboard/${brigadeId}/settings`} className="dash-menu__item" aria-label="Brigade settings" onClick={close}>
+              <Settings size={18} aria-hidden="true" /> Settings
+            </Link>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function canShareRoute(status: RouteStatus): boolean {
+  return status === 'published' || status === 'active' || status === 'completed';
+}
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -205,852 +284,405 @@ export function Dashboard() {
     );
   }
 
+  const statusTabs = ['all', 'draft', 'published', 'active', 'completed', 'archived'] as const;
+  const numberField = (
+    label: string,
+    key: 'minStops' | 'maxStops',
+  ) => (
+    <label className="dash-filters__field">
+      <span>{label}</span>
+      <input
+        type="number"
+        min="0"
+        placeholder="Any"
+        value={filters[key] || ''}
+        onChange={(e) => setFilters({ ...filters, [key]: e.target.value ? parseInt(e.target.value) : undefined })}
+      />
+    </label>
+  );
+  const distanceField = (label: string, key: 'minDistance' | 'maxDistance') => (
+    <label className="dash-filters__field">
+      <span>{label}</span>
+      <input
+        type="number"
+        min="0"
+        step="0.1"
+        placeholder="Any"
+        value={filters[key] ? (filters[key] / 1000).toFixed(1) : ''}
+        onChange={(e) => setFilters({ ...filters, [key]: e.target.value ? parseFloat(e.target.value) * 1000 : undefined })}
+      />
+    </label>
+  );
+
   return (
     <>
       <SEO title="Dashboard" description="Manage your Santa Run routes - Plan and track Christmas routes for your brigade or community group" />
       <AppLayout>
-      <div style={{ 
-      width: '100%', 
-      height: '100%', 
-      overflow: 'auto',
-      backgroundColor: 'var(--neutral-50)',
-      backgroundImage: `
-        radial-gradient(circle at 20% 30%, rgba(255, 230, 0, 0.03) 0%, transparent 50%),
-        radial-gradient(circle at 80% 70%, rgba(214, 40, 40, 0.03) 0%, transparent 50%),
-        radial-gradient(circle at 40% 80%, rgba(67, 160, 71, 0.03) 0%, transparent 50%)
-      `,
-    }}>
-      <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
-        {/* Christmas Lights Divider at top */}
-        <div className="christmas-lights" style={{ marginBottom: '2rem' }} />
+      <div className="dash">
+      <div className="dash__inner">
+        <div className="christmas-lights dash__lights" />
 
         {/* Entitlement prompt — shown when the organisation is not entitled */}
         <EntitlementBanner />
 
-        {/* Onboarding checklist — shows once until dismissed (manages its own visibility) */}
-        {nextRun && <NextRunHero route={nextRun} onShare={setShareModalRoute} />}
+        {/* (a) Up next: one compact strip; secondary actions sit behind "More". */}
+        {nextRun && <NextRunStrip route={nextRun} onShare={setShareModalRoute} />}
 
-        {brigade && <OnboardingChecklist brigade={brigade} routes={routes} />}
-        
-        {/* Header */}
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: 'space-between', 
-        alignItems: 'center',
-        marginBottom: '2rem',
-        flexWrap: 'wrap',
-        gap: '1rem',
-      }}>
-        <div>
-          <h1 style={{ 
-            margin: 0, 
-            marginBottom: '0.5rem', 
-            fontSize: 'clamp(1.75rem, 4vw, 2.5rem)', 
-            color: 'var(--fire-red)',
-            fontFamily: 'var(--font-heading)',
-            textShadow: '2px 2px 4px rgba(0,0,0,0.1)',
-          }}>
-            <span role="img" aria-label="Santa">🎅</span> Santa Run Routes
-          </h1>
-          <p style={{ margin: 0, color: 'var(--neutral-700)', fontSize: '1rem' }}>
-            Plan and manage your Christmas Eve routes <span role="img" aria-label="sparkles">✨</span>
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-        {isEntitled ? (
-          <Link
-            to="/routes/new"
-            aria-label="Create new Santa Run route"
-            style={{
-              padding: '0.875rem 1.75rem',
-              background: 'var(--santa-red)',
-              color: 'white',
-              textDecoration: 'none',
-              borderRadius: 'var(--border-radius-sm)',
-              fontWeight: 700,
-              fontFamily: 'var(--font-body)',
-              boxShadow: '0 4px 12px rgba(211, 47, 47, 0.3)',
-              transition: 'all 0.3s ease',
-              display: 'inline-block',
-              fontSize: '1rem',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-2px)';
-              e.currentTarget.style.boxShadow = '0 6px 16px rgba(211, 47, 47, 0.4)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(211, 47, 47, 0.3)';
-            }}
-          >
-            <span aria-hidden="true">➕</span> Create New Route
-          </Link>
-        ) : (
-          // Not entitled: soft-gate the action so members hit the entitlement prompt
-          // (rendered in EntitlementBanner above) rather than a 402 in the editor.
-          <button
-            type="button"
-            aria-label="Enable Fire Santa Run to create new routes"
-            title="Fire Santa Run must be enabled for your organisation to create routes"
-            disabled
-            style={{
-              padding: '0.875rem 1.75rem',
-              background: 'var(--neutral-300)',
-              color: 'var(--neutral-600)',
-              border: 'none',
-              borderRadius: 'var(--border-radius-sm)',
-              fontWeight: 700,
-              fontFamily: 'var(--font-body)',
-              cursor: 'not-allowed',
-              display: 'inline-block',
-              fontSize: '1rem',
-            }}
-          >
-            <span aria-hidden="true">🔒</span> Create New Route
-          </button>
-        )}
-        </div>
-      </div>
+        {/* (b) Routes: section header, toolbar, status tabs, list. */}
+        <section className="dash-routes" aria-labelledby="dash-routes-heading">
+          <header className="dash-head">
+            <div className="dash-head__text">
+              <h1 id="dash-routes-heading" className="dash-head__title">
+                <span aria-hidden="true">🎅</span> Santa run routes
+              </h1>
+              <span className="dash-head__count">
+                {statusCounts.all} {statusCounts.all === 1 ? 'route' : 'routes'}
+              </span>
+            </div>
+            <div className="dash-head__actions">
+              {isEntitled ? (
+                <Link
+                  to="/routes/new"
+                  aria-label="Create new Santa Run route"
+                  className="ui-btn ui-btn--primary ui-btn--sm dash-head__create"
+                >
+                  <Plus size={18} aria-hidden="true" /> Create route
+                </Link>
+              ) : (
+                // Not entitled: soft-gate the action so members hit the entitlement prompt
+                // (rendered in EntitlementBanner above) rather than a 402 in the editor.
+                <button
+                  type="button"
+                  aria-label="Enable Fire Santa Run to create new routes"
+                  title="Fire Santa Run must be enabled for your organisation to create routes"
+                  disabled
+                  className="ui-btn ui-btn--primary ui-btn--sm"
+                >
+                  <span aria-hidden="true">🔒</span> Create route
+                </button>
+              )}
+              {/* (d) Templates, import, export and settings in one overflow menu. */}
+              <RouteActionsMenu
+                brigadeId={brigade?.id}
+                onImport={() => setImportModalOpen(true)}
+                onExport={() => setExportMenuOpen(true)}
+              />
+            </div>
+          </header>
 
-      {/* Secondary actions: one compact, low-emphasis row so Create stays the
-          single primary action above the content. */}
-      <nav
-        aria-label="More route actions"
-        style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '-1rem', marginBottom: '1.5rem' }}
-      >
-        <Link to="/templates" aria-label="Browse route template library" style={secondaryActionStyle}>
-          <span aria-hidden="true">🗂️</span> Templates
-        </Link>
-        <button
-          type="button"
-          onClick={() => setImportModalOpen(true)}
-          aria-label="Import routes from a backup, GPX or KML file"
-          style={secondaryActionStyle}
-        >
-          <span aria-hidden="true">📥</span> Import
-        </button>
-        <button
-          type="button"
-          onClick={() => setExportMenuOpen(true)}
-          aria-label="Export all brigade routes"
-          style={secondaryActionStyle}
-        >
-          <span aria-hidden="true">📤</span> Export
-        </button>
-        {brigade && (
-          <Link to={`/dashboard/${brigade.id}/settings`} aria-label="Brigade settings" style={secondaryActionStyle}>
-            <span aria-hidden="true">⚙️</span> Settings
-          </Link>
-        )}
-      </nav>
-
-      {/* Search and Filter Bar */}
-      <div style={{
-        marginBottom: '1.5rem',
-        backgroundColor: 'white',
-        padding: '1rem',
-        borderRadius: 'var(--border-radius-sm)',
-        border: '2px solid var(--neutral-200)',
-        boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
-      }}>
-        {/* Search Input and Sort */}
-        <div style={{
-          display: 'flex',
-          gap: '0.75rem',
-          marginBottom: showFilters ? '1rem' : '0',
-          flexWrap: 'wrap',
-        }}>
-          <div style={{ flex: 1, minWidth: '250px', position: 'relative' }}>
-            <input
-              type="search"
-              placeholder="🔍 Search routes by name, description, or address..."
-              value={searchQuery}
-              onChange={handleSearchChange}
-              aria-label="Search routes"
-              style={{
-                width: '100%',
-                padding: '0.75rem 2.5rem 0.75rem 1rem',
-                border: '2px solid var(--neutral-300)',
-                borderRadius: 'var(--border-radius-xs)',
-                fontSize: '1rem',
-                fontFamily: 'var(--font-body)',
-                transition: 'all 0.2s',
-              }}
-              onFocus={(e) => {
-                e.currentTarget.style.borderColor = 'var(--fire-red)';
-                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(211, 47, 47, 0.1)';
-              }}
-              onBlur={(e) => {
-                e.currentTarget.style.borderColor = 'var(--neutral-300)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                style={{
-                  position: 'absolute',
-                  right: '0.5rem',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '1.25rem',
-                  color: 'var(--neutral-700)',
-                  padding: '0.25rem',
+          {/* Search, sort and filters */}
+          <div className="dash-toolbar">
+            <div className="dash-toolbar__search">
+              <input
+                type="search"
+                placeholder="Search by name, description or address"
+                value={searchQuery}
+                onChange={handleSearchChange}
+                aria-label="Search routes"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="dash-toolbar__clear-search"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            <div className="dash-toolbar__controls">
+              <select
+                value={`${sortOptions.field}-${sortOptions.order}`}
+                onChange={(e) => {
+                  const [field, order] = e.target.value.split('-') as [typeof sortOptions.field, typeof sortOptions.order];
+                  setSortOptions({ field, order });
                 }}
+                aria-label="Sort routes"
+                className="dash-toolbar__sort"
               >
-                ✕
-              </button>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <select
-              value={`${sortOptions.field}-${sortOptions.order}`}
-              onChange={(e) => {
-                const [field, order] = e.target.value.split('-') as [typeof sortOptions.field, typeof sortOptions.order];
-                setSortOptions({ field, order });
-              }}
-              aria-label="Sort routes"
-              style={{
-                padding: '0.75rem 1rem',
-                border: '2px solid var(--neutral-300)',
-                borderRadius: 'var(--border-radius-xs)',
-                fontSize: '0.875rem',
-                fontFamily: 'var(--font-body)',
-                fontWeight: 600,
-                cursor: 'pointer',
-                backgroundColor: 'white',
-              }}
-            >
-              <option value="upcoming-asc">📅 Upcoming First</option>
-              <option value="date-desc">📅 Newest First</option>
-              <option value="date-asc">📅 Oldest First</option>
-              <option value="name-asc">🔤 Name A-Z</option>
-              <option value="name-desc">🔤 Name Z-A</option>
-              <option value="distance-asc">📏 Shortest First</option>
-              <option value="distance-desc">📏 Longest First</option>
-              <option value="views-desc">👁️ Most Views</option>
-              <option value="views-asc">👁️ Least Views</option>
-            </select>
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              aria-label={showFilters ? 'Hide filters' : 'Show filters'}
-              style={{
-                padding: '0.75rem 1rem',
-                border: `2px solid ${showFilters ? 'var(--fire-red)' : 'var(--neutral-300)'}`,
-                borderRadius: 'var(--border-radius-xs)',
-                fontSize: '0.875rem',
-                fontFamily: 'var(--font-body)',
-                fontWeight: 600,
-                cursor: 'pointer',
-                backgroundColor: showFilters ? 'var(--fire-red)' : 'white',
-                color: showFilters ? 'white' : 'var(--neutral-700)',
-              }}
-            >
-              🔧 Filters {showFilters ? '▼' : '▶'}
-            </button>
-            {hasActiveFilters && (
+                <option value="upcoming-asc">Upcoming first</option>
+                <option value="date-desc">Newest first</option>
+                <option value="date-asc">Oldest first</option>
+                <option value="name-asc">Name A–Z</option>
+                <option value="name-desc">Name Z–A</option>
+                <option value="distance-asc">Shortest first</option>
+                <option value="distance-desc">Longest first</option>
+                <option value="views-desc">Most views</option>
+                <option value="views-asc">Least views</option>
+              </select>
               <button
-                onClick={clearFilters}
-                aria-label="Clear all filters"
-                style={{
-                  padding: '0.75rem 1rem',
-                  border: '2px solid var(--summer-gold)',
-                  borderRadius: 'var(--border-radius-xs)',
-                  fontSize: '0.875rem',
-                  fontFamily: 'var(--font-body)',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  backgroundColor: 'white',
-                  color: COLORS.summerGoldText,
-                }}
+                type="button"
+                onClick={() => setShowFilters(!showFilters)}
+                aria-label={showFilters ? 'Hide filters' : 'Show filters'}
+                aria-expanded={showFilters}
+                className={`ui-btn ui-btn--secondary ui-btn--sm dash-toolbar__filters ${showFilters ? 'dash-toolbar__filters--on' : ''}`}
               >
-                ✕ Clear
+                <SlidersHorizontal size={18} aria-hidden="true" /> Filters
               </button>
-            )}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  aria-label="Clear all filters"
+                  className="ui-btn ui-btn--ghost ui-btn--sm"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Advanced Filters */}
-        {showFilters && (
-          <div style={{
-            padding: '1rem',
-            backgroundColor: 'var(--neutral-50)',
-            borderRadius: 'var(--border-radius-xs)',
-            border: '1px solid var(--neutral-200)',
-          }}>
-            <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-              {/* Date Range */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--neutral-700)' }}>
-                  Date From
-                </label>
+          {showFilters && (
+            <div className="dash-filters">
+              <label className="dash-filters__field">
+                <span>Date from</span>
                 <input
                   type="date"
                   value={filters.dateFrom || ''}
                   onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value || undefined })}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem',
-                    border: '1px solid var(--neutral-300)',
-                    borderRadius: 'var(--border-radius-xs)',
-                    fontSize: '0.875rem',
-                  }}
                 />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--neutral-700)' }}>
-                  Date To
-                </label>
+              </label>
+              <label className="dash-filters__field">
+                <span>Date to</span>
                 <input
                   type="date"
                   value={filters.dateTo || ''}
                   onChange={(e) => setFilters({ ...filters, dateTo: e.target.value || undefined })}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem',
-                    border: '1px solid var(--neutral-300)',
-                    borderRadius: 'var(--border-radius-xs)',
-                    fontSize: '0.875rem',
-                  }}
                 />
-              </div>
+              </label>
+              {distanceField('Min distance (km)', 'minDistance')}
+              {distanceField('Max distance (km)', 'maxDistance')}
+              {numberField('Min stops', 'minStops')}
+              {numberField('Max stops', 'maxStops')}
+            </div>
+          )}
 
-              {/* Distance Range */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--neutral-700)' }}>
-                  Min Distance (km)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  placeholder="Any"
-                  value={filters.minDistance ? (filters.minDistance / 1000).toFixed(1) : ''}
-                  onChange={(e) => setFilters({
-                    ...filters,
-                    minDistance: e.target.value ? parseFloat(e.target.value) * 1000 : undefined
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem',
-                    border: '1px solid var(--neutral-300)',
-                    borderRadius: 'var(--border-radius-xs)',
-                    fontSize: '0.875rem',
-                  }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--neutral-700)' }}>
-                  Max Distance (km)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  placeholder="Any"
-                  value={filters.maxDistance ? (filters.maxDistance / 1000).toFixed(1) : ''}
-                  onChange={(e) => setFilters({
-                    ...filters,
-                    maxDistance: e.target.value ? parseFloat(e.target.value) * 1000 : undefined
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem',
-                    border: '1px solid var(--neutral-300)',
-                    borderRadius: 'var(--border-radius-xs)',
-                    fontSize: '0.875rem',
-                  }}
-                />
-              </div>
+          {/* Status filter tabs */}
+          <nav aria-label="Route status filters" className="dash-tabs" role="tablist">
+            {statusTabs.map(status => {
+              const isSelected = filterStatus === status;
+              const tabLabel = status === 'all' ? 'All' : status.charAt(0).toUpperCase() + status.slice(1);
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setFilterStatus(status)}
+                  role="tab"
+                  aria-selected={isSelected}
+                  aria-label={`Show ${status} routes (${statusCounts[status]})`}
+                  className={`dash-tabs__tab ${isSelected ? 'dash-tabs__tab--on' : ''} ${status === 'archived' ? 'dash-tabs__tab--archived' : ''}`}
+                >
+                  {tabLabel} <span className="dash-tabs__count">{statusCounts[status]}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-              {/* Stops Range */}
+          {/* Auto-archive notification banner */}
+          {approachingArchive.length > 0 && filterStatus !== 'archived' && (
+            <div role="alert" className="dash-archive-note">
+              <span aria-hidden="true">⏳</span>
               <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--neutral-700)' }}>
-                  Min Stops
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="Any"
-                  value={filters.minStops || ''}
-                  onChange={(e) => setFilters({
-                    ...filters,
-                    minStops: e.target.value ? parseInt(e.target.value) : undefined
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem',
-                    border: '1px solid var(--neutral-300)',
-                    borderRadius: 'var(--border-radius-xs)',
-                    fontSize: '0.875rem',
-                  }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--neutral-700)' }}>
-                  Max Stops
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="Any"
-                  value={filters.maxStops || ''}
-                  onChange={(e) => setFilters({
-                    ...filters,
-                    maxStops: e.target.value ? parseInt(e.target.value) : undefined
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem',
-                    border: '1px solid var(--neutral-300)',
-                    borderRadius: 'var(--border-radius-xs)',
-                    fontSize: '0.875rem',
-                  }}
-                />
+                <strong>Auto-archive reminder</strong>{' '}
+                {approachingArchive.length === 1
+                  ? `"${approachingArchive[0].name}" will be automatically archived in ${daysUntilAutoArchive(approachingArchive[0], archiveThreshold)} day(s).`
+                  : `${approachingArchive.length} completed routes will be automatically archived soon.`}
+                {' '}You can archive them now or restore them later from the Archived tab.
               </div>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Status Filter Tabs */}
-      <nav aria-label="Route status filters" style={{
-        display: 'flex',
-        gap: '0.5rem',
-        marginBottom: '1.5rem',
-        overflowX: 'auto',
-        padding: '0.75rem',
-        backgroundColor: 'var(--neutral-100)',
-        borderRadius: 'var(--border-radius-sm)',
-        border: '2px solid var(--neutral-200)',
-      }} role="tablist">
-        {(['all', 'draft', 'published', 'active', 'completed', 'archived'] as const).map(status => {
-          const isSelected = filterStatus === status;
-          const isArchived = status === 'archived';
-          const tabBorder = isArchived && !isSelected ? '1px dashed var(--neutral-400)' : 'none';
-          const tabColor = isSelected ? (isArchived ? 'var(--neutral-600)' : 'var(--fire-red)') : 'var(--neutral-700)';
-          const tabLabel = status === 'all' ? 'All' : isArchived ? '📦 Archived' : status.charAt(0).toUpperCase() + status.slice(1);
-          return (
-            <button
-              key={status}
-              onClick={() => setFilterStatus(status)}
-              role="tab"
-              aria-selected={isSelected}
-              aria-label={`Show ${status} routes (${statusCounts[status]})`}
-              style={{
-                padding: '0.625rem 1.25rem',
-                border: tabBorder,
-                borderRadius: 'var(--border-radius-xs)',
-                background: isSelected ? 'white' : 'transparent',
-                color: tabColor,
-                fontWeight: isSelected ? 700 : 500,
-                fontFamily: 'var(--font-body)',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                whiteSpace: 'nowrap',
-                boxShadow: isSelected ? '0 2px 6px rgba(0,0,0,0.1)' : 'none',
-                fontSize: '0.875rem',
-              }}
-              onMouseEnter={(e) => {
-                if (!isSelected) {
-                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.5)';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isSelected) {
-                  e.currentTarget.style.background = 'transparent';
-                }
-              }}
-            >
-              {tabLabel} ({statusCounts[status]})
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Auto-archive notification banner */}
-      {approachingArchive.length > 0 && filterStatus !== 'archived' && (
-        <div role="alert" style={{
-          marginBottom: '1.5rem',
-          padding: '1rem 1.25rem',
-          backgroundColor: '#FFF8E1',
-          border: '2px solid #FFB300',
-          borderRadius: 'var(--border-radius-sm)',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: '0.75rem',
-        }}>
-          <span style={{ fontSize: '1.25rem', flexShrink: 0 }}>⏳</span>
-          <div>
-            <strong style={{ color: '#BF360C', display: 'block', marginBottom: '0.25rem' }}>
-              Auto-archive reminder
-            </strong>
-            <span style={{ color: '#BF360C', fontSize: '0.875rem' }}>
-              {approachingArchive.length === 1
-                ? `"${approachingArchive[0].name}" will be automatically archived in ${daysUntilAutoArchive(approachingArchive[0], archiveThreshold)} day(s).`
-                : `${approachingArchive.length} completed routes will be automatically archived soon.`}
-              {' '}You can archive them now or restore them later from the Archived tab.
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Routes List */}
-      {filteredRoutes.length === 0 ? (
-        <div 
-          role="region" 
-          aria-label="No routes found"
-          style={{
-            padding: '4rem 2rem',
-            textAlign: 'center',
-            backgroundColor: 'var(--sand-light)',
-            borderRadius: 'var(--border-radius)',
-            border: '3px dashed var(--summer-gold)',
-            position: 'relative',
-            overflow: 'hidden',
-          }}
-        >
-          {/* Decorative snowflakes/stars */}
-          <div aria-hidden="true" style={{
-            position: 'absolute',
-            top: '1rem',
-            left: '1rem',
-            fontSize: '24px',
-            opacity: 0.3,
-          }}>⭐</div>
-          <div aria-hidden="true" style={{
-            position: 'absolute',
-            top: '1rem',
-            right: '1rem',
-            fontSize: '24px',
-            opacity: 0.3,
-          }}>✨</div>
-          <div aria-hidden="true" style={{
-            position: 'absolute',
-            bottom: '1rem',
-            left: '2rem',
-            fontSize: '20px',
-            opacity: 0.3,
-          }}>🎁</div>
-          <div aria-hidden="true" style={{
-            position: 'absolute',
-            bottom: '1rem',
-            right: '2rem',
-            fontSize: '20px',
-            opacity: 0.3,
-          }}>🌟</div>
-          
-          <div aria-hidden="true" style={{ fontSize: '64px', marginBottom: '1rem' }}>{filterStatus === 'archived' ? '📦' : '🎄'}</div>
-          <h2 style={{ 
-            marginBottom: '0.5rem', 
-            color: 'var(--fire-red)',
-            fontFamily: 'var(--font-heading)',
-          }}>
-            {filterStatus === 'all' ? 'No routes yet' : filterStatus === 'archived' ? 'No archived routes' : `No ${filterStatus} routes`}
-          </h2>
-          <p style={{ color: 'var(--neutral-700)', marginBottom: '1.5rem' }}>
-            {filterStatus === 'archived'
-              ? 'Completed routes that have been archived will appear here.'
-              : <>Create your first Santa run route to get started! <span role="img" aria-label="Santa">🎅</span></>
-            }
-          </p>
-          {filterStatus !== 'archived' && (
-          <Link
-            to="/routes/new"
-            aria-label="Create your first route"
-            style={{
-              padding: '0.875rem 1.75rem',
-              background: `linear-gradient(135deg, ${COLORS.summerGoldText} 0%, #6E4A00 100%)`,
-              color: 'white',
-              textDecoration: 'none',
-              borderRadius: 'var(--border-radius-sm)',
-              fontWeight: 700,
-              fontFamily: 'var(--font-body)',
-              display: 'inline-block',
-              boxShadow: '0 4px 12px rgba(245, 124, 0, 0.3)',
-              transition: 'all 0.3s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-2px)';
-              e.currentTarget.style.boxShadow = '0 6px 16px rgba(245, 124, 0, 0.4)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(245, 124, 0, 0.3)';
-            }}
-          >
-            Create First Route
-          </Link>
           )}
-        </div>
-      ) : (
-        <ul
-          aria-label="Routes"
-          style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}
-        >
-          {filteredRoutes.map(route => (
-            <li
-              key={route.id}
-              style={{
-                backgroundColor: 'white',
-                borderRadius: '16px',
-                padding: '1.5rem',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-                border: '2px solid var(--neutral-200)',
-                transition: 'transform 0.2s, box-shadow 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-                position: 'relative',
-                overflow: 'hidden',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-4px)';
-                e.currentTarget.style.boxShadow = '0 8px 20px rgba(214, 40, 40, 0.2)';
-                e.currentTarget.style.borderColor = 'var(--fire-red)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.1)';
-                e.currentTarget.style.borderColor = 'var(--neutral-200)';
-              }}
-              // Mouse convenience only: the whole card is clickable, while the
-              // title link below is the keyboard/screen-reader entry point.
-              onClick={() => navigate(`/routes/${route.id}`)}
-            >
-              {/* Decorative corner accent */}
-              <div aria-hidden="true" style={{
-                position: 'absolute',
-                top: '-10px',
-                right: '-10px',
-                fontSize: '40px',
-                opacity: 0.1,
-                pointerEvents: 'none',
-              }}>🎅</div>
-              
-              {/* Header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1rem' }}>
-                <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#212121', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                  <Link
-                    to={`/routes/${route.id}`}
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ color: 'inherit', textDecoration: 'none' }}
-                  >
-                    <HighlightedText text={route.name} query={searchQuery} />
-                  </Link>
-                </h3>
-                <RouteStatusBadge status={route.status} />
-              </div>
 
-              {/* Description */}
-              {route.description && (
-                <p style={{ margin: '0 0 1rem 0', color: '#616161', fontSize: '0.875rem' }}>
-                  <HighlightedText text={route.description} query={searchQuery} />
-                </p>
+          {/* Routes list */}
+          {filteredRoutes.length === 0 ? (
+            <div role="region" aria-label="No routes found" className="dash-empty">
+              <div aria-hidden="true" className="dash-empty__icon">{filterStatus === 'archived' ? '📦' : '🎄'}</div>
+              <h2 className="dash-empty__title">
+                {filterStatus === 'all' ? 'No routes yet' : filterStatus === 'archived' ? 'No archived routes' : `No ${filterStatus} routes`}
+              </h2>
+              <p className="dash-empty__text">
+                {filterStatus === 'archived'
+                  ? 'Completed routes that have been archived will appear here.'
+                  : <>Create your first Santa run route to get started! <span role="img" aria-label="Santa">🎅</span></>
+                }
+              </p>
+              {filterStatus !== 'archived' && (
+                <Link to="/routes/new" aria-label="Create your first route" className="ui-btn ui-btn--primary ui-btn--sm dash-head__create">
+                  Create first route
+                </Link>
               )}
-
-              {/* Date & Time */}
-              <div style={{ marginBottom: '1rem', fontSize: '0.875rem', color: '#616161' }}>
-                <span aria-hidden="true">📅</span> {formatRouteDateTime(route.date, route.startTime)}
-              </div>
-
-              {/* Stats */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: '0.5rem',
-                padding: '1rem',
-                backgroundColor: '#f5f5f5',
-                borderRadius: '8px',
-                fontSize: '0.875rem',
-              }}>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontWeight: 600, color: '#D32F2F' }}>
-                    {route.waypoints.length}
+            </div>
+          ) : (
+            <ul aria-label="Routes" className="dash-list">
+              {filteredRoutes.map(route => {
+                const shareable = canShareRoute(route.status);
+                const editable = canEditRoute(route.status);
+                return (
+                <li
+                  key={route.id}
+                  className="dash-card"
+                  // Mouse convenience only: the whole card is clickable, while the
+                  // title link below is the keyboard/screen-reader entry point.
+                  onClick={() => navigate(`/routes/${route.id}`)}
+                >
+                  <div className="dash-card__head">
+                    <h3 className="dash-card__title">
+                      <Link to={`/routes/${route.id}`} onClick={(e) => e.stopPropagation()}>
+                        <HighlightedText text={route.name} query={searchQuery} />
+                      </Link>
+                    </h3>
+                    <RouteStatusBadge status={route.status} />
                   </div>
-                  <div style={{ color: '#616161', fontSize: '0.75rem' }}>Stops</div>
-                </div>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontWeight: 600, color: COLORS.summerGoldText }}>
-                    {route.distance ? formatDistance(route.distance) : '—'}
-                  </div>
-                  <div style={{ color: '#616161', fontSize: '0.75rem' }}>Distance</div>
-                </div>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontWeight: 600, color: COLORS.christmasGreenText }}>
-                    {route.estimatedDuration ? formatDuration(route.estimatedDuration) : '—'}
-                  </div>
-                  <div style={{ color: '#616161', fontSize: '0.75rem' }}>Duration</div>
-                </div>
-              </div>
 
-              {/* Actions */}
-              <div style={{ marginTop: '1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {route.status === 'archived' ? (
-                  /* Archived route actions */
-                  <button
-                    onClick={(e) => handleRestore(e, route.id)}
-                    disabled={restoringId === route.id}
-                    aria-label={`Restore ${route.name} from archive`}
-                    style={{
-                      flex: 1,
-                      padding: '0.5rem',
-                      border: `2px solid ${COLORS.christmasGreenText}`,
-                      borderRadius: '8px',
-                      background: 'white',
-                      color: COLORS.christmasGreenText,
-                      cursor: restoringId === route.id ? 'not-allowed' : 'pointer',
-                      fontSize: '0.875rem',
-                      fontWeight: 600,
-                      opacity: restoringId === route.id ? 0.5 : 1,
-                    }}
-                  >
-                    {restoringId === route.id ? 'Restoring...' : '♻️ Restore'}
-                  </button>
-                ) : (
-                  <>
-                    {/* Navigate doubles as the single "go live" action for
-                        published (Start Run) and active (Resume Run) routes —
-                        matches RouteDetail's primary action, with the same
-                        confirm before making Santa live for the public. */}
-                    {route.geometry && route.navigationSteps && route.navigationSteps.length > 0 && (() => {
-                      const isGoLive = route.status === 'published' || route.status === 'active';
-                      const label = route.status === 'active' ? '🔴 Resume Run' : route.status === 'published' ? '🚀 Start Run' : '🧭 Navigate';
-                      return (
+                  {route.description && (
+                    <p className="dash-card__desc">
+                      <HighlightedText text={route.description} query={searchQuery} />
+                    </p>
+                  )}
+
+                  <p className="dash-card__date">
+                    <span aria-hidden="true">📅</span> {formatRouteDateTime(route.date, route.startTime)}
+                  </p>
+
+                  <dl className="dash-card__stats">
+                    <div>
+                      <dt>Stops</dt>
+                      <dd>{route.waypoints.length}</dd>
+                    </div>
+                    <div>
+                      <dt>Distance</dt>
+                      <dd>{route.distance ? formatDistance(route.distance) : '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Duration</dt>
+                      <dd>{route.estimatedDuration ? formatDuration(route.estimatedDuration) : '—'}</dd>
+                    </div>
+                  </dl>
+
+                  <div className="dash-card__actions">
+                    {route.status === 'archived' ? (
+                      <button
+                        type="button"
+                        onClick={(e) => handleRestore(e, route.id)}
+                        disabled={restoringId === route.id}
+                        aria-label={`Restore ${route.name} from archive`}
+                        className="dash-card__btn dash-card__btn--restore"
+                      >
+                        {restoringId === route.id ? 'Restoring...' : '♻️ Restore'}
+                      </button>
+                    ) : (
+                      <>
+                        {/* Navigate doubles as the single "go live" action for
+                            published (Start Run) and active (Resume Run) routes —
+                            matches RouteDetail's primary action, with the same
+                            confirm before making Santa live for the public. */}
+                        {route.geometry && route.navigationSteps && route.navigationSteps.length > 0 && (() => {
+                          const isGoLive = route.status === 'published' || route.status === 'active';
+                          const label = route.status === 'active' ? '🔴 Resume Run' : route.status === 'published' ? '🚀 Start Run' : '🧭 Navigate';
+                          return (
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                if (route.status === 'published') {
+                                  const ok = await dialog.confirm({
+                                    title: 'Start this run?',
+                                    message: 'Starting this run will make Santa live for the public. The tracking page will show real-time location.',
+                                    confirmLabel: 'Start run',
+                                  });
+                                  if (!ok) return;
+                                  // The confirmed Start run is the one explicit action
+                                  // that makes a run live; the navigator does not.
+                                  try {
+                                    await saveRoute({
+                                      ...route,
+                                      status: 'active',
+                                      startedAt: new Date().toISOString(),
+                                    });
+                                  } catch {
+                                    await dialog.alert('Failed to start the run. Please try again.');
+                                    return;
+                                  }
+                                }
+                                primeGeolocationPermission();
+                                navigate(`/routes/${route.id}/navigate`);
+                              }}
+                              className={`dash-card__btn ${isGoLive ? 'dash-card__btn--golive' : 'dash-card__btn--navigate'}`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })()}
+                        {/* Edit — disabled for live (active) routes; published
+                            routes get a "this is public" confirm first. */}
                         <button
+                          type="button"
                           onClick={async (e) => {
                             e.stopPropagation();
+                            if (!canEditRoute(route.status)) return;
                             if (route.status === 'published') {
                               const ok = await dialog.confirm({
-                                title: 'Start this run?',
-                                message: 'Starting this run will make Santa live for the public. The tracking page will show real-time location.',
-                                confirmLabel: 'Start run',
+                                title: 'Edit a public run?',
+                                message: 'This run is public. Changes will show on the tracking page and poster.',
+                                confirmLabel: 'Continue editing',
                               });
                               if (!ok) return;
-                              // The confirmed Start run is the one explicit action
-                              // that makes a run live; the navigator does not.
-                              try {
-                                await saveRoute({
-                                  ...route,
-                                  status: 'active',
-                                  startedAt: new Date().toISOString(),
-                                });
-                              } catch {
-                                await dialog.alert('Failed to start the run. Please try again.');
-                                return;
-                              }
                             }
-                            primeGeolocationPermission();
-                            navigate(`/routes/${route.id}/navigate`);
+                            navigate(`/routes/${route.id}/edit`);
                           }}
-                          style={{
-                            flex: isGoLive ? '1 1 100%' : 1,
-                            padding: '0.5rem',
-                            border: 'none',
-                            borderRadius: '8px',
-                            background: isGoLive
-                              ? 'linear-gradient(135deg, #D32F2F 0%, #B71C1C 100%)'
-                              : `linear-gradient(135deg, ${COLORS.oceanBlueText} 0%, ${COLORS.deepNavyBlue} 100%)`,
-                            color: 'white',
-                            cursor: 'pointer',
-                            fontSize: '0.875rem',
-                            fontWeight: 700,
-                          }}
+                          disabled={!editable}
+                          title={!editable ? 'This run is currently live — end it before making changes.' : undefined}
+                          className="dash-card__btn dash-card__btn--edit"
                         >
-                          {label}
+                          {editable ? '✏️ Edit' : '🔒 Edit'}
                         </button>
-                      );
-                    })()}
-                    {/* Edit — disabled for live (active) routes; published
-                        routes get a "this is public" confirm first. */}
-                    <button
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        if (!canEditRoute(route.status)) return;
-                        if (route.status === 'published') {
-                          const ok = await dialog.confirm({
-                            title: 'Edit a public run?',
-                            message: 'This run is public. Changes will show on the tracking page and poster.',
-                            confirmLabel: 'Continue editing',
-                          });
-                          if (!ok) return;
-                        }
-                        navigate(`/routes/${route.id}/edit`);
-                      }}
-                      disabled={!canEditRoute(route.status)}
-                      title={!canEditRoute(route.status) ? 'This run is currently live — end it before making changes.' : undefined}
-                      style={{
-                        flex: 1,
-                        padding: '0.5rem',
-                        border: `2px solid ${canEditRoute(route.status) ? 'var(--fire-red)' : 'var(--neutral-300)'}`,
-                        borderRadius: '8px',
-                        background: 'white',
-                        color: canEditRoute(route.status) ? 'var(--fire-red)' : 'var(--neutral-700)',
-                        cursor: canEditRoute(route.status) ? 'pointer' : 'not-allowed',
-                        opacity: canEditRoute(route.status) ? 1 : 0.6,
-                        fontSize: '0.875rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {canEditRoute(route.status) ? '✏️ Edit' : '🔒 Edit'}
-                    </button>
-                    <button
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        // Only allow sharing for published, active, or completed routes
-                        if (route.status === 'published' || route.status === 'active' || route.status === 'completed') {
-                          setShareModalRoute(route);
-                        } else {
-                          await dialog.alert('Route must be published before sharing');
-                        }
-                      }}
-                      style={{
-                        flex: 1,
-                        padding: '0.5rem',
-                        border: '2px solid var(--summer-gold)',
-                        borderRadius: '8px',
-                        background: 'white',
-                        color: COLORS.summerGoldText,
-                        cursor: 'pointer',
-                        fontSize: '0.875rem',
-                        fontWeight: 600,
-                        opacity: (route.status === 'published' || route.status === 'active' || route.status === 'completed') ? 1 : 0.5,
-                      }}
-                      disabled={route.status === 'draft'}
-                    >
-                      🔗 Share
-                    </button>
-                    {/* Archive button for completed routes */}
-                    {route.status === 'completed' && (
-                      <button
-                        onClick={(e) => handleArchive(e, route.id)}
-                        disabled={archivingId === route.id}
-                        aria-label={`Archive ${route.name}`}
-                        style={{
-                          flex: 1,
-                          padding: '0.5rem',
-                          border: '2px solid #9E9E9E',
-                          borderRadius: '8px',
-                          background: 'white',
-                          color: '#616161',
-                          cursor: archivingId === route.id ? 'not-allowed' : 'pointer',
-                          fontSize: '0.875rem',
-                          fontWeight: 600,
-                          opacity: archivingId === route.id ? 0.5 : 1,
-                        }}
-                      >
-                        {archivingId === route.id ? 'Archiving...' : '📦 Archive'}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            // Only allow sharing for published, active, or completed routes
+                            if (shareable) {
+                              setShareModalRoute(route);
+                            } else {
+                              await dialog.alert('Route must be published before sharing');
+                            }
+                          }}
+                          className="dash-card__btn dash-card__btn--share"
+                          disabled={route.status === 'draft'}
+                        >
+                          🔗 Share
+                        </button>
+                        {/* Archive button for completed routes */}
+                        {route.status === 'completed' && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleArchive(e, route.id)}
+                            disabled={archivingId === route.id}
+                            aria-label={`Archive ${route.name}`}
+                            className="dash-card__btn dash-card__btn--archive"
+                          >
+                            {archivingId === route.id ? 'Archiving...' : '📦 Archive'}
+                          </button>
+                        )}
+                      </>
                     )}
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                  </div>
+                </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* (c) Getting started: compact, collapsible, below the list. Hidden
+            for good once dismissed (stored per brigade) or once complete. */}
+        {brigade && (
+          <OnboardingChecklist
+            brigade={brigade}
+            routes={routes}
+            defaultExpanded={routes.length === 0}
+          />
+        )}
 
       {/* Share Modal */}
       {shareModalRoute && (
