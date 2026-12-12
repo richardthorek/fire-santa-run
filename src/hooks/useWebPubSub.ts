@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import type { LocationBroadcast, ViewerCountMessage, ViewerPinsMessage, RunStatus, RunStatusMessage, RouteUpdateMessage } from '../types';
 import { getApiAuthHeaders } from '../auth/apiToken';
+import { openRealtimeSocket, TOKEN_TRANSPORT_PARAM, type NegotiateResponse } from '../utils/realtimeSocket';
 
 const isDevMode = import.meta.env.VITE_DEV_MODE === 'true';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -288,9 +289,11 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
         }
       } else {
         // Production mode: native WebSocket to our own /api/ws endpoint.
-        // negotiate returns the full wss:// URL (with a signed token embedded for
-        // broadcaster/editor roles); it must be authenticated for those roles.
-        const negotiateUrl = `${API_BASE_URL}/negotiate?routeId=${encodeURIComponent(routeId)}&role=${role}`;
+        // negotiate returns the wss:// URL plus, for broadcaster/editor roles, a
+        // short-lived single-use token sent in Sec-WebSocket-Protocol (not the
+        // URL); it must be authenticated for those roles. Every reconnect comes
+        // back through here, so it always gets a fresh token.
+        const negotiateUrl = `${API_BASE_URL}/negotiate?routeId=${encodeURIComponent(routeId)}&role=${role}&${TOKEN_TRANSPORT_PARAM}`;
         const negotiateHeaders = role === 'broadcaster' ? await getApiAuthHeaders() : undefined;
         const response = await fetch(negotiateUrl, negotiateHeaders ? { headers: negotiateHeaders } : undefined);
 
@@ -298,13 +301,13 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
           throw new Error(`Failed to negotiate connection: ${response.statusText}`);
         }
 
-        const { url } = await response.json();
+        const negotiated = (await response.json()) as NegotiateResponse;
 
         // Unmounted (or disconnected) while negotiating: opening a socket now
         // would leak it, since disconnect() has already run.
         if (disposedRef.current) return;
 
-        const ws = new WebSocket(url);
+        const ws = openRealtimeSocket(negotiated);
         wsRef.current = ws;
 
         ws.onopen = () => {

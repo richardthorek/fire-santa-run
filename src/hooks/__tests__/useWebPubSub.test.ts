@@ -31,14 +31,16 @@ let useWebPubSub: typeof import('../useWebPubSub').useWebPubSub;
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
   url: string;
+  protocols: string[] | undefined;
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   closed = false;
 
-  constructor(url: string) {
+  constructor(url: string, protocols?: string[]) {
     this.url = url;
+    this.protocols = protocols;
     MockWebSocket.instances.push(this);
   }
 
@@ -98,6 +100,41 @@ describe('useWebPubSub reconnect (production WS path)', () => {
 
     expect(result.current.connectionStatus).toBe('connected');
     expect(result.current.isConnected).toBe(true);
+  });
+
+  it('broadcaster sends its token in Sec-WebSocket-Protocol (not the URL) and re-negotiates a fresh token on reconnect', async () => {
+    let n = 0;
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      n++;
+      return {
+        ok: true,
+        statusText: 'OK',
+        json: async () => ({ url: 'wss://example.test/api/ws?routeId=r1&role=broadcaster', token: `tok${n}`, protocol: 'fsr.auth.v1' }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderHook(() => useWebPubSub({ routeId: 'r1', role: 'broadcaster' }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain('tokenTransport=protocol');
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(MockWebSocket.instances[0].url).not.toContain('token=');
+    expect(MockWebSocket.instances[0].protocols).toEqual(['fsr.auth.v1', 'tok1']);
+
+    act(() => {
+      MockWebSocket.instances[0].triggerClose();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+
+    expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
+    expect(MockWebSocket.instances[1].protocols).toEqual(['fsr.auth.v1', 'tok2']);
   });
 
   it('schedules a reconnect with exponential backoff after the socket closes, with no hard attempt cap', async () => {

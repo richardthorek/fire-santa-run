@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { getApiAuthHeaders } from '../auth/apiToken';
+import { openRealtimeSocket, TOKEN_TRANSPORT_PARAM, type NegotiateResponse } from '../utils/realtimeSocket';
 
 const isDevMode = import.meta.env.VITE_DEV_MODE === 'true';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -131,14 +132,14 @@ export function useEditingPresence({ routeId, user, enabled = true }: UseEditing
         try {
           authHeaders = await getApiAuthHeaders();
           const response = await fetch(
-            `${API_BASE_URL}/negotiate?routeId=${encodeURIComponent(routeId)}&role=editor`,
+            `${API_BASE_URL}/negotiate?routeId=${encodeURIComponent(routeId)}&role=editor&${TOKEN_TRANSPORT_PARAM}`,
             { headers: authHeaders }
           );
           if (!response.ok) throw new Error(`negotiate failed: ${response.status}`);
-          const { url } = await response.json();
+          const negotiated = (await response.json()) as NegotiateResponse;
           if (disposed) return;
 
-          ws = new WebSocket(url);
+          ws = openRealtimeSocket(negotiated);
           ws.onmessage = (event) => {
             try {
               handleMessage(JSON.parse(event.data));

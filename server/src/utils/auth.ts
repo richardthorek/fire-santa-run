@@ -13,8 +13,9 @@
  * docs/wiki/developer/suite-token-validation.md in the Station-Manager repo.
  */
 
+import { isDevMode, isDevModeAuthBypassAllowed } from './storage.js';
+
 const SUITE_AUTH_URL = (process.env.SUITE_AUTH_URL || 'https://stationkit.com.au').trim().replace(/\/+$/, '');
-const isDevMode = process.env.DEV_MODE === 'true';
 
 export type SuiteRole = 'owner' | 'admin' | 'viewer';
 
@@ -101,6 +102,12 @@ export function extractToken(request: Request): string | null {
  */
 export async function validateToken(request: Request): Promise<AuthResult> {
   if (isDevMode) {
+    // Defence in depth: startup (configValidation) already refuses DEV_MODE
+    // outside a local Azurite setup, but never hand out the dev platform
+    // admin unless that same condition holds here too.
+    if (!isDevModeAuthBypassAllowed) {
+      return { authenticated: false, error: 'DEV_MODE auth bypass refused: not a local development environment' };
+    }
     return {
       authenticated: true,
       userId: 'dev-user-1',

@@ -186,7 +186,12 @@ Set `VITE_DEV_MODE=true` (client) in the test environment/setup file.
 ### ✅ Do this
 
 - Use dev mode for all local development and automated testing
-- Keep `DEV_MODE=false` in every deployed environment
+- Keep `DEV_MODE=false` in every deployed environment. `server/` enforces this:
+  with `DEV_MODE=true` it refuses to start (and `validateToken()` refuses the
+  mock admin) unless storage is local Azurite (`UseDevelopmentStorage=true`, or
+  every `*Endpoint=` on 127.0.0.1 / localhost / ::1), `NODE_ENV` is not
+  `production`, and `CONTAINER_APP_NAME` is unset. The default `npm run dev`
+  setup satisfies all three.
 - Test the real Station Manager flow occasionally, not just the mock
 
 ### ❌ Don't do this
