@@ -1,190 +1,88 @@
 import type { Route } from '../../types';
-import { formatRouteStartDateTime } from '../../utils/countdown';
+import { formatRouteStartShort } from '../../utils/countdown';
 
 interface TrackingHeaderProps {
   route: Route;
   demo: boolean;
-  effectiveViewerCount: number | null;
-  effectiveConnected: boolean;
-  isConnecting: boolean;
   runTimeZone: string;
-  onShare: () => void;
 }
 
-/** Festive top bar: run name, start time, live viewer count, share and live dot. */
-export function TrackingHeader({
-  route,
-  demo,
-  effectiveViewerCount,
-  effectiveConnected,
-  isConnecting,
-  runTimeZone,
-  onShare,
-}: TrackingHeaderProps) {
-  // Same rule as the LIVE badge: the run is only "live" once it is active.
-  // Before that the feed may well be connected, but nothing is being tracked.
-  const runActive = route.status === 'active';
-  const connectionLabel = effectiveConnected
-    ? 'Connected - Live Tracking Active'
-    : isConnecting
-      ? 'Connecting...'
-      : 'Disconnected';
+/**
+ * One-line top bar: the run name and a short date, plus a DEMO pill in demo
+ * mode. 56px tall below the safe area. Status, share and the viewer count
+ * live in the bottom sheet.
+ */
+export function TrackingHeader({ route, demo, runTimeZone }: TrackingHeaderProps) {
   return (
-    <div
+    <header
       className="santa-header"
+      data-map-inset="top"
       style={{
         position: 'absolute',
         top: 0,
         left: 0,
         right: 0,
+        boxSizing: 'border-box',
+        height: 'calc(56px + env(safe-area-inset-top, 0px))',
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingLeft: 'max(0.875rem, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(0.875rem, env(safe-area-inset-right, 0px))',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '0.625rem',
         background: 'var(--santa-red)',
         color: 'var(--candy-white)',
-        fontFamily: 'var(--font-fun)',
-        padding: 'calc(clamp(0.75rem, 2.5vw, 1.25rem) + env(safe-area-inset-top, 0px)) clamp(1rem, 3vw, 1.5rem) clamp(0.75rem, 2.5vw, 1.25rem)',
-        borderRadius: '0 0 25px 25px',
-        boxShadow: 'var(--ui-shadow)',
-        borderBottom: '4px solid var(--summer-gold)', // summer-gold accent
+        borderBottom: '3px solid var(--summer-gold)',
+        boxShadow: '0 2px 10px rgba(0,0,0,0.18)',
+        fontFamily: 'var(--font-body)',
         zIndex: 1000,
       }}
     >
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '0.5rem 1rem',
-        maxWidth: '1200px',
-        margin: '0 auto',
-      }}>
-        <div style={{ fontSize: 'clamp(32px, 6vw, 48px)', lineHeight: 1 }}>🎅</div>
-        <div style={{ flex: 1, minWidth: '55%' }}>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: 'clamp(1.15rem, 4vw, 1.75rem)',
-              fontWeight: 'normal',
-              color: 'var(--candy-white)',
-              textShadow: '0 2px 4px rgba(0, 0, 0, 0.2)',
-              lineHeight: 1.15,
-            }}
-          >
-            {route.name}
-          </h1>
-          <p style={{
-            margin: '0.25rem 0 0',
-            fontSize: 'clamp(0.8125rem, 2vw, 1rem)',
-            opacity: 0.95,
-            fontFamily: 'var(--font-body)',
-          }}>
-            📅 {formatRouteStartDateTime(route.date, route.startTime, runTimeZone)}
-          </p>
-        </div>
-        {demo && (
-          <span
-            style={{
-              padding: '0.25rem 0.6rem',
-              backgroundColor: 'var(--summer-gold)',
-              color: 'var(--summer-gold-ink)',
-              borderRadius: '999px',
-              fontSize: '0.75rem',
-              fontWeight: 800,
-              fontFamily: 'var(--font-body)',
-              letterSpacing: '0.05em',
-            }}
-          >
-            DEMO
-          </span>
-        )}
-        {/* Live badge: only once the run is actually active. Before that,
-            people may be watching, but Santa has not left yet. */}
-        {route.status === 'active' && effectiveViewerCount !== null && effectiveViewerCount > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              backgroundColor: 'rgba(255, 255, 255, 0.15)',
-              borderRadius: 'var(--border-radius-sm)',
-              backdropFilter: 'blur(10px)',
-              border: '1px solid rgba(255, 255, 255, 0.3)',
-              fontFamily: 'var(--font-body)',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-            }}
-            title={`${effectiveViewerCount} ${effectiveViewerCount === 1 ? 'person is' : 'people are'} watching`}
-          >
-            <span className="live-pulse-dot" style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--summer-gold)',
-              animation: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-            }} />
-            <span>LIVE</span>
-            <span style={{ opacity: 0.8 }}>•</span>
-            <span>{effectiveViewerCount} watching</span>
-          </div>
-        )}
-        <button
-          onClick={onShare}
+      <span aria-hidden="true" style={{ fontSize: '26px', lineHeight: 1, flexShrink: 0 }}>🎅</span>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <h1
           style={{
-            padding: '0.625rem 1.25rem',
-            backgroundColor: 'white',
-            // Fixed pair: this button is always white, and the dark theme's brighter
-            // --santa-red only reaches 3.9:1 on white. #D8232A is the light brand red (5:1).
-            color: '#D8232A',
-            border: 'none',
-            borderRadius: 'var(--border-radius-sm)',
-            fontSize: '0.875rem',
+            margin: 0,
+            fontSize: '1.03rem',
             fontWeight: 700,
-            cursor: 'pointer',
+            lineHeight: 1.2,
+            color: 'var(--candy-white)',
             whiteSpace: 'nowrap',
-            transition: 'all 0.3s ease',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
-            fontFamily: 'var(--font-body)',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.2)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.15)';
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
           }}
         >
-          🔗 Share
-        </button>
-        {runActive ? (
-          <div
-            className="live-pulse"
-            role="img"
-            aria-label={connectionLabel}
-            style={{
-              backgroundColor: effectiveConnected ? 'var(--summer-gold)' :
-                               isConnecting ? 'var(--summer-gold)' :
-                               'var(--fire-red)',
-            }}
-            title={connectionLabel}
-          />
-        ) : (
-          <span
-            style={{
-              padding: '0.25rem 0.6rem',
-              backgroundColor: 'rgba(255, 255, 255, 0.15)',
-              border: '1px solid rgba(255, 255, 255, 0.3)',
-              borderRadius: '999px',
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              fontFamily: 'var(--font-body)',
-              whiteSpace: 'nowrap',
-            }}
-            title="Live tracking starts when Santa sets off"
-          >
-            Not started yet
-          </span>
-        )}
+          {route.name}
+        </h1>
+        <p
+          style={{
+            margin: '0.1rem 0 0',
+            fontSize: '0.78rem',
+            opacity: 0.95,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {formatRouteStartShort(route.date, route.startTime, runTimeZone)}
+        </p>
       </div>
-    </div>
+      {demo && (
+        <span
+          style={{
+            flexShrink: 0,
+            padding: '0.2rem 0.55rem',
+            backgroundColor: 'var(--summer-gold)',
+            color: 'var(--summer-gold-ink)',
+            borderRadius: '999px',
+            fontSize: '0.7rem',
+            fontWeight: 800,
+            letterSpacing: '0.05em',
+          }}
+        >
+          DEMO
+        </span>
+      )}
+    </header>
   );
 }

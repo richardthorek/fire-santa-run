@@ -27,17 +27,23 @@ import {
   TrackingNotFoundScreen,
   TrackingAbortedAlert,
   TrackingRerouteNotice,
-  TrackingStatusChips,
   TrackingHeader,
-  TrackingSantaStatus,
+  TrackingStatusLine,
+  TrackingSheet,
+  TrackingShareButton,
   TrackingNotifyCard,
-  TrackingSpotCard,
+  TrackingSpotAction,
+  TrackingSpotSharing,
+  describeStatusLine,
+  estimatedLabel,
 } from './tracking';
 import mapboxgl from 'mapbox-gl';
 import type { LocationBroadcast, Route } from '../types';
 import type { RouteUpdateMessage } from '../types';
 import { isLocationStale, minutesSinceUpdate, isNewerBroadcast } from '../utils/trackingStatus';
-import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime } from '../utils/countdown';
+import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime, formatRouteStartClock } from '../utils/countdown';
+import { formatDistance } from '../utils/mapbox';
+import { calculateDistance } from '../utils/navigation';
 import { storageAdapter } from '../storage';
 import 'mapbox-gl/dist/mapbox-gl.css';
 
@@ -118,6 +124,18 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   } = useMapView(route);
 
   useBasemapLightPreset({ mapRef, mapLoaded, nowTick, runTimeZone });
+
+  // Tapping the map collapses the open sheet, so the map comes back into view.
+  // Mapbox's own click event ignores drags, so panning leaves the sheet alone.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded) return;
+    const collapse = () => setPanelOpen(false);
+    map.on('click', collapse);
+    return () => {
+      map.off('click', collapse);
+    };
+  }, [mapRef, mapLoaded]);
 
   // Signal's gone quiet: Santa was broadcasting but nothing's arrived for a
   // while. Computed here (ahead of this component's early returns) so it can
@@ -262,7 +280,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     onRouteUpdate: handleRouteUpdate,
     enabled: !offline,
   });
-  const { isConnected, isConnecting, error: connectionError, viewerCount, runStatus, runStatusMessage } = webPubSub;
+  const { error: connectionError, viewerCount, runStatus, runStatusMessage } = webPubSub;
   const isReconnecting = useIsReconnecting(webPubSub, offline);
 
   useDemoSimulator({
@@ -273,8 +291,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     onLapRestart: () => setLiveWaypointIndex(0),
   });
 
-  // Presentation state for demo mode: the "connection" is the local simulator.
-  const effectiveConnected = demo ? true : preview ? false : isConnected;
+  // Presentation state for demo mode: the "viewers" are made up.
   const effectiveViewerCount = demo ? 12 : preview ? 0 : viewerCount;
 
   // Reverse-geocode Santa's current position to get street name / suburb
@@ -321,6 +338,52 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   ).length;
   const totalWaypoints = route.waypoints.length;
   const progressPercent = totalWaypoints > 0 ? (completedWaypoints / totalWaypoints) * 100 : 0;
+
+  // The next stop Santa has not reached yet, for the status line and the stops row.
+  const nextStopIndex = route.waypoints.findIndex((w, index) => !w.isCompleted && index >= liveWaypointIndex);
+  const nextStop = nextStopIndex >= 0 ? route.waypoints[nextStopIndex] : null;
+  const distanceToNext = currentLocation && nextStop
+    ? formatDistance(calculateDistance(currentLocation.location, nextStop.coordinates))
+    : null;
+
+  // The one status line: every state (waiting, due, late, live, paused,
+  // patchy signal) in the same place.
+  const statusLine = describeStatusLine({
+    routeStatus: route.status,
+    runStatus,
+    runStatusMessage,
+    hasLocation: !!currentLocation,
+    street,
+    suburb,
+    distanceToNext,
+    nextStopEta: currentLocation?.nextWaypointEta ?? null,
+    completedStops: completedWaypoints,
+    totalStops: totalWaypoints,
+    countdownComplete,
+    minutesRunLate,
+    startClock: formatRouteStartClock(route.date, route.startTime, runTimeZone),
+    isSignalStale,
+    staleMinutes,
+    isReconnecting,
+    viewerCount: effectiveViewerCount,
+  });
+
+  // Stops row: the first stop before the run, the next stop during it.
+  const stopLabel = (index: number) => {
+    const stop = route.waypoints[index];
+    const time = stop.estimatedArrival ? formatClockTime(stop.estimatedArrival) : null;
+    return [stop.name || `Stop ${index + 1}`, time ? estimatedLabel(time, true) : null].filter(Boolean).join(', ');
+  };
+  const stopsSummary = panelOpen ? (
+    <>Stops <span style={{ color: 'var(--text-secondary, var(--neutral-700))' }}>· estimated times, on your clock</span></>
+  ) : nextStop ? (
+    <>
+      {currentLocation || completedWaypoints > 0 ? 'Next stop' : 'First stop'}{' '}
+      <span style={{ color: 'var(--text-secondary, var(--neutral-700))' }}>· {stopLabel(nextStopIndex)}</span>
+    </>
+  ) : (
+    <>{totalWaypoints} {totalWaypoints === 1 ? 'stop' : 'stops'}</>
+  );
 
   // SEO meta tags for social sharing
   const seoTitle = `Track Santa - ${route.name}`;
@@ -399,55 +462,31 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
         <TrackingRerouteNotice message={rerouteNotice} onDismiss={() => setRerouteNotice(null)} />
       )}
 
-      {/* Status chip stack — paused / reconnecting / stale-signal. Stacked in one
-          column below the header so they never overlap each other or the map's
-          other floating controls. */}
-      {route.status !== 'completed' && (runStatus === 'paused' || isReconnecting || isSignalStale) && (
-        <TrackingStatusChips
-          runStatus={runStatus}
-          runStatusMessage={runStatusMessage}
-          isReconnecting={isReconnecting}
-          isSignalStale={isSignalStale}
-          staleMinutes={staleMinutes}
-        />
-      )}
-
-      {/* Santa Tracker Header and Progress Panel — hidden in archive mode */}
+      {/* Header and bottom sheet — hidden in archive mode */}
       {route.status !== 'completed' && (
         <>
-          <TrackingHeader
-            route={route}
-            demo={demo}
-            effectiveViewerCount={effectiveViewerCount}
-            effectiveConnected={effectiveConnected}
-            isConnecting={isConnecting}
-            runTimeZone={runTimeZone}
-            onShare={() => setShowShareModal(true)}
-          />
+          <TrackingHeader route={route} demo={demo} runTimeZone={runTimeZone} />
 
-          {/* Bottom Sheet — iOS-style collapsible info panel. Capped to ~a
-              third of the viewport so the map (the star of the show) stays
-              visible; the header row is always tappable to collapse/expand. */}
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
-              left: '0.75rem',
-              right: '0.75rem',
-              maxWidth: '600px',
-              margin: '0 auto',
-              zIndex: 1000,
-            }}
-          >
-            {/* Re-centre on Santa — floats just above the sheet, wherever its top is */}
-            {!isFollowing && currentLocation && (
+          <TrackingSheet
+            open={panelOpen}
+            onToggle={() => setPanelOpen((open) => !open)}
+            status={
+              <TrackingStatusLine
+                status={statusLine}
+                startDate={route.date}
+                startTime={route.startTime}
+                timeZone={runTimeZone}
+                onCountdownComplete={() => setCompletedForRouteId(routeId)}
+              />
+            }
+            stopsSummary={stopsSummary}
+            floating={!isFollowing && currentLocation ? (
               <button
+                type="button"
                 onClick={resumeFollowing}
                 style={{
-                  position: 'absolute',
-                  bottom: 'calc(100% + 0.75rem)',
-                  right: 0,
-                  padding: '0.625rem 1rem',
+                  minHeight: '44px',
+                  padding: '0 1rem',
                   background: 'var(--surface-raised)',
                   color: 'var(--santa-red-text, var(--santa-red))',
                   border: '2px solid var(--santa-red)',
@@ -457,170 +496,59 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                   cursor: 'pointer',
                   boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)',
                   fontFamily: 'var(--font-body)',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 🎅 Follow Santa
               </button>
-            )}
-
-            <section
-              className="status-card"
-              aria-label="Santa run status"
-              style={{
-                background: 'color-mix(in srgb, var(--surface-raised) 92%, transparent)',
-                backdropFilter: 'blur(12px)',
-                WebkitBackdropFilter: 'blur(12px)',
-                borderRadius: 'var(--border-radius)',
-                border: '1px solid rgba(0, 0, 0, 0.06)',
-                borderTop: '3px solid var(--summer-gold)',
-                boxShadow: '0 10px 30px rgba(0,0,0,0.15)',
-                fontFamily: 'var(--font-body)',
-                overflow: 'hidden',
-              }}
-            >
-              {/* Always-visible header row: grabber, title, progress, chevron */}
-              <button
-                type="button"
-                className="btn-plain"
-                onClick={() => setPanelOpen((open) => !open)}
-                aria-expanded={panelOpen}
-                aria-controls="tracking-sheet-content"
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.75rem',
-                  padding: '0.75rem 1.25rem',
-                  cursor: 'pointer',
-                }}
-              >
-                <h2 style={{
-                  fontFamily: 'var(--font-heading)',
-                  fontWeight: 'bold',
-                  color: 'var(--santa-red-text, var(--santa-red))',
-                  margin: 0,
-                  fontSize: '1.05rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                }}>
-                  {route.status === 'active' ? '🎅 Santa is out' : '🎁 Santa’s route'}
-                </h2>
-                <span style={{
-                  color: 'var(--text-secondary, var(--neutral-700))',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  marginLeft: 'auto',
-                  textAlign: 'right',
-                }}>
-                  {route.status === 'active'
-                    ? `${completedWaypoints} / ${totalWaypoints} stops done`
-                    : `${totalWaypoints} stops`}
-                  <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 500 }}>
-                    {panelOpen ? 'Hide stops' : 'Show stops'}
-                  </span>
-                </span>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  aria-hidden="true"
-                  style={{
-                    flexShrink: 0,
-                    transform: panelOpen ? 'rotate(0deg)' : 'rotate(180deg)',
-                    transition: 'transform 0.3s ease',
-                    color: 'var(--neutral-600)',
-                  }}
-                >
-                  <path d="M4 6L8 10L12 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-
-              {/* Above the fold, always: where Santa is (or the countdown) and
-                  when he reaches the viewer's spot. The stop list sits behind
-                  the toggle above. */}
-              <div
-                style={{
-                  padding: '0 1.25rem 0.9rem',
-                  maxHeight: '45vh',
-                  overflowY: 'auto',
-                }}
-              >
-                <TrackingSantaStatus
-                  route={route}
-                  currentLocation={currentLocation}
-                  street={street}
-                  suburb={suburb}
-                  countdownComplete={countdownComplete}
-                  minutesRunLate={minutesRunLate}
-                  runTimeZone={runTimeZone}
-                  onCountdownComplete={() => setCompletedForRouteId(routeId)}
-                  onShare={() => setShowShareModal(true)}
-                />
-
-                <TrackingSpotCard
+            ) : null}
+            actions={
+              <>
+                <TrackingSpotAction
                   viewerPin={viewerPin}
                   mySpotEta={mySpotEta}
                   isSignalStale={isSignalStale}
                   staleMinutes={staleMinutes}
-                  pinSharingOffered={pinSharingOffered}
-                  demo={demo}
-                  shareWaiting={shareWaiting}
-                  setShareWaiting={setShareWaiting}
                   pinBusy={pinBusy}
-                  pinError={pinError}
                   setMySpot={setMySpot}
                   clearMySpot={clearMySpot}
                 />
-              </div>
-
-              {/* Collapsible content — animates via the grid 0fr/1fr trick */}
+                <TrackingShareButton route={route} onFallback={() => setShowShareModal(true)} />
+              </>
+            }
+            afterActions={pinError ? (
+              <p role="alert" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--santa-red-text, var(--fire-red))', fontWeight: 600 }}>
+                {pinError}
+              </p>
+            ) : null}
+          >
+            <div
+              role="progressbar"
+              aria-label="Stops passed"
+              aria-valuemin={0}
+              aria-valuemax={totalWaypoints}
+              aria-valuenow={completedWaypoints}
+              style={{
+                width: '100%',
+                height: '6px',
+                margin: '0.75rem 0 0.25rem',
+                backgroundColor: 'var(--border-color, var(--neutral-200))',
+                borderRadius: '3px',
+                overflow: 'hidden',
+              }}
+            >
               <div
                 style={{
-                  display: 'grid',
-                  gridTemplateRows: panelOpen ? '1fr' : '0fr',
-                  transition: 'grid-template-rows 0.35s cubic-bezier(0.4, 0, 0.2, 1)',
+                  width: `${progressPercent}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, var(--christmas-green) 0%, var(--eucalyptus-green) 100%)',
+                  transition: 'width 0.5s ease',
                 }}
-              >
-                <div id="tracking-sheet-content" inert={!panelOpen} style={{ overflow: 'hidden', minHeight: 0 }}>
-                  <div
-                    style={{
-                      padding: '0 1.25rem 1.25rem',
-                      maxHeight: 'calc(33vh - 48px)',
-                      overflowY: 'auto',
-                    }}
-                  >
-            <div style={{ marginBottom: '0.9rem' }}>
-              <div
-                style={{
-                  width: '100%',
-                  height: '10px',
-                  backgroundColor: 'var(--border-color, var(--neutral-200))',
-                  borderRadius: 'var(--border-radius-xs)',
-                  overflow: 'hidden',
-                  boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.1)',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${progressPercent}%`,
-                    height: '100%',
-                    background: 'linear-gradient(90deg, var(--christmas-green) 0%, var(--eucalyptus-green) 100%)',
-                    transition: 'width 0.5s ease',
-                    borderRadius: 'var(--border-radius-xs)',
-                    boxShadow: '0 0 10px rgba(67, 160, 71, 0.4)',
-                  }}
-                />
-              </div>
+              />
             </div>
 
             {route.waypoints.length > 0 && (
-              <ol
-                aria-label="Planned stops"
-                style={{ listStyle: 'none', margin: '0 0 0.9rem', padding: 0, display: 'grid', gap: '0.35rem' }}
-              >
+              <ol aria-label="Planned stops" style={{ listStyle: 'none', margin: '0.25rem 0 0', padding: 0 }}>
                 {route.waypoints.map((waypoint, index) => {
                   const done = waypoint.isCompleted || index < liveWaypointIndex;
                   // Viewers see stop times on their own device clock.
@@ -630,20 +558,38 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                       key={waypoint.id}
                       style={{
                         display: 'flex',
-                        justifyContent: 'space-between',
+                        alignItems: 'center',
                         gap: '0.75rem',
+                        minHeight: '44px',
                         fontSize: '0.875rem',
+                        borderBottom: '1px solid var(--border-color, rgba(0,0,0,0.08))',
                         color: done ? 'var(--neutral-600)' : 'var(--ink)',
-                        textDecoration: done ? 'line-through' : 'none',
                       }}
                     >
-                      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '50%',
+                          flexShrink: 0,
+                          display: 'grid',
+                          placeItems: 'center',
+                          fontSize: '0.75rem',
+                          fontWeight: 800,
+                          background: done ? 'var(--christmas-green)' : 'var(--summer-gold)',
+                          color: 'var(--summer-gold-ink)',
+                        }}
+                      >
+                        {index + 1}
+                      </span>
+                      <span style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere', textDecoration: done ? 'line-through' : 'none' }}>
                         {waypoint.name || `Stop ${index + 1}`}
                         {done && <span className="sr-only"> (passed)</span>}
                       </span>
                       {plannedTime && (
-                        <span style={{ fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          {plannedTime}
+                        <span style={{ flexShrink: 0, paddingRight: '0.25rem', whiteSpace: 'nowrap', fontSize: '0.8rem', fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary, var(--neutral-700))' }}>
+                          {estimatedLabel(plannedTime)}
                         </span>
                       )}
                     </li>
@@ -651,6 +597,14 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
                 })}
               </ol>
             )}
+
+            <TrackingSpotSharing
+              viewerPin={viewerPin}
+              pinSharingOffered={pinSharingOffered}
+              demo={demo}
+              shareWaiting={shareWaiting}
+              setShareWaiting={setShareWaiting}
+            />
 
             {preview && (
               <div
@@ -719,25 +673,14 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
             {/* Legal links live inside the sheet so they never overlap the map */}
             <nav
               aria-label="Legal"
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '1rem',
-                marginTop: '0.75rem',
-                fontSize: '0.7rem',
-              }}
+              style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', marginTop: '0.75rem', fontSize: '0.75rem' }}
             >
-              <Link to="/privacy" style={{ color: 'var(--neutral-600)', textDecoration: 'none', fontWeight: 500 }}>Privacy</Link>
-              <Link to="/terms" style={{ color: 'var(--neutral-600)', textDecoration: 'none', fontWeight: 500 }}>Terms</Link>
+              <Link to="/privacy" style={{ color: 'var(--neutral-600)', textDecoration: 'none', fontWeight: 500, minHeight: '32px', display: 'inline-flex', alignItems: 'center' }}>Privacy</Link>
+              <Link to="/terms" style={{ color: 'var(--neutral-600)', textDecoration: 'none', fontWeight: 500, minHeight: '32px', display: 'inline-flex', alignItems: 'center' }}>Terms</Link>
             </nav>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
+          </TrackingSheet>
         </>
       )}
-
 
       {/* Legal links — floating overlay only in archive mode; during a live
           run they live inside the bottom sheet instead. */}
