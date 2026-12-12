@@ -48,38 +48,46 @@ export interface RateLimitOptions {
   windowMs: number;
 }
 
-/** Hono middleware enforcing a fixed-window per-IP rate limit. */
-export function rateLimit({ name, limit, windowMs }: RateLimitOptions) {
-  return async (c: Context, next: Next) => {
-    const key = `${name}:${clientIp(c)}`;
-    const now = Date.now();
+/**
+ * Count one request against a fixed-window per-IP limit. Returns null when the
+ * request is allowed, or the seconds until the window resets when it is over
+ * the limit. Exposed so a handler can limit only an expensive branch.
+ */
+export function consumeRateLimit(c: Context, { name, limit, windowMs }: RateLimitOptions): number | null {
+  const key = `${name}:${clientIp(c)}`;
+  const now = Date.now();
 
-    let entry = buckets.get(key);
-    if (!entry || now - entry.windowStart >= windowMs) {
-      entry = { count: 0, windowStart: now };
-      // Opportunistic cleanup: when at capacity, drop expired entries first
-      if (!buckets.has(key) && buckets.size >= MAX_TRACKED_KEYS) {
-        for (const [k, v] of buckets) {
-          if (now - v.windowStart >= windowMs) buckets.delete(k);
-        }
-        // Still full → refuse new tracking keys rather than grow: allow the
-        // request through (fail-open) since dropping traffic on limiter
-        // overflow would let an attacker DoS legitimate clients.
-        if (buckets.size >= MAX_TRACKED_KEYS) {
-          await next();
-          return;
-        }
+  let entry = buckets.get(key);
+  if (!entry || now - entry.windowStart >= windowMs) {
+    entry = { count: 0, windowStart: now };
+    // Opportunistic cleanup: when at capacity, drop expired entries first
+    if (!buckets.has(key) && buckets.size >= MAX_TRACKED_KEYS) {
+      for (const [k, v] of buckets) {
+        if (now - v.windowStart >= windowMs) buckets.delete(k);
       }
-      buckets.set(key, entry);
+      // Still full → refuse new tracking keys rather than grow: allow the
+      // request through (fail-open) since dropping traffic on limiter
+      // overflow would let an attacker DoS legitimate clients.
+      if (buckets.size >= MAX_TRACKED_KEYS) return null;
     }
+    buckets.set(key, entry);
+  }
 
-    entry.count++;
-    if (entry.count > limit) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
+  entry.count++;
+  if (entry.count > limit) {
+    return Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
+  }
+  return null;
+}
+
+/** Hono middleware enforcing a fixed-window per-IP rate limit. */
+export function rateLimit(options: RateLimitOptions) {
+  return async (c: Context, next: Next) => {
+    const retryAfterSeconds = consumeRateLimit(c, options);
+    if (retryAfterSeconds !== null) {
       c.header('Retry-After', String(retryAfterSeconds));
       return c.json({ error: 'Too many requests — please slow down' }, 429);
     }
-
     await next();
   };
 }
