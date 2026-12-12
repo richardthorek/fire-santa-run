@@ -12,6 +12,7 @@ import {
   DEFAULT_ARCHIVE_THRESHOLD_DAYS,
   searchRoutes,
   findNextRun,
+  formatRouteDateTime,
   filterRoutes,
   sortRoutes,
   canEditRoute,
@@ -20,7 +21,27 @@ import {
 } from '../utils/routeHelpers';
 import { useBrigade } from '../context';
 import { COLORS } from '../utils/constants';
-import { format } from 'date-fns';
+
+/** Upcoming runs first (live, then soonest), past runs after. */
+const DEFAULT_SORT: RouteSortOptions = { field: 'upcoming', order: 'asc' };
+
+/** Low-emphasis style for the secondary toolbar (Templates, Import, Export, Settings). */
+const secondaryActionStyle: React.CSSProperties = {
+  padding: '0.5rem 0.875rem',
+  minHeight: '44px',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.375rem',
+  background: 'transparent',
+  color: 'var(--neutral-700)',
+  textDecoration: 'none',
+  border: '1px solid var(--neutral-300)',
+  borderRadius: 'var(--border-radius-xs)',
+  fontWeight: 600,
+  fontFamily: 'var(--font-body)',
+  fontSize: '0.875rem',
+  cursor: 'pointer',
+};
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -50,10 +71,7 @@ export function Dashboard() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<RouteFilterOptions>({});
-  const [sortOptions, setSortOptions] = useState<RouteSortOptions>({
-    field: 'date',
-    order: 'desc',
-  });
+  const [sortOptions, setSortOptions] = useState<RouteSortOptions>(DEFAULT_SORT);
 
   // Resolve brigade archive threshold (must be positive, fallback to default)
   const archiveThreshold =
@@ -130,7 +148,7 @@ export function Dashboard() {
   const clearFilters = useCallback(() => {
     setSearchQuery('');
     setFilters({});
-    setSortOptions({ field: 'date', order: 'desc' });
+    setSortOptions(DEFAULT_SORT);
   }, []);
 
   const hasActiveFilters = searchQuery.trim() !== '' ||
@@ -210,7 +228,7 @@ export function Dashboard() {
         <EntitlementBanner />
 
         {/* Onboarding checklist — shows once until dismissed (manages its own visibility) */}
-        {nextRun && <NextRunHero route={nextRun} />}
+        {nextRun && <NextRunHero route={nextRun} onShare={setShareModalRoute} />}
 
         {brigade && <OnboardingChecklist brigade={brigade} routes={routes} />}
         
@@ -291,86 +309,23 @@ export function Dashboard() {
             <span aria-hidden="true">🔒</span> Create New Route
           </button>
         )}
-        {brigade && (
-          <Link
-            to={`/dashboard/${brigade.id}/settings`}
-            aria-label="Brigade settings"
-            style={{
-              padding: '0.875rem 1.5rem',
-              background: 'white',
-              color: 'var(--fire-red)',
-              textDecoration: 'none',
-              borderRadius: 'var(--border-radius-sm)',
-              fontWeight: 600,
-              fontFamily: 'var(--font-body)',
-              border: '2px solid var(--fire-red)',
-              transition: 'all 0.3s ease',
-              display: 'inline-block',
-              fontSize: '1rem',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--fire-red)';
-              e.currentTarget.style.color = 'white';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'white';
-              e.currentTarget.style.color = 'var(--fire-red)';
-            }}
-          >
-            <span aria-hidden="true">⚙️</span> Settings
-          </Link>
-        )}
-        <Link
-          to="/templates"
-          aria-label="Browse route template library"
-          style={{
-            padding: '0.875rem 1.25rem',
-            background: 'white',
-            color: 'var(--fire-red)',
-            textDecoration: 'none',
-            borderRadius: 'var(--border-radius-sm)',
-            fontWeight: 600,
-            fontFamily: 'var(--font-body)',
-            border: '2px solid var(--fire-red)',
-            transition: 'all 0.3s ease',
-            display: 'inline-block',
-            fontSize: '1rem',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'var(--fire-red)';
-            e.currentTarget.style.color = 'white';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = 'white';
-            e.currentTarget.style.color = 'var(--fire-red)';
-          }}
-        >
+        </div>
+      </div>
+
+      {/* Secondary actions: one compact, low-emphasis row so Create stays the
+          single primary action above the content. */}
+      <nav
+        aria-label="More route actions"
+        style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '-1rem', marginBottom: '1.5rem' }}
+      >
+        <Link to="/templates" aria-label="Browse route template library" style={secondaryActionStyle}>
           <span aria-hidden="true">🗂️</span> Templates
         </Link>
         <button
           type="button"
           onClick={() => setImportModalOpen(true)}
           aria-label="Import routes from a backup, GPX or KML file"
-          style={{
-            padding: '0.875rem 1.25rem',
-            background: 'white',
-            color: COLORS.christmasGreenText,
-            borderRadius: 'var(--border-radius-sm)',
-            fontWeight: 600,
-            fontFamily: 'var(--font-body)',
-            border: '2px solid var(--christmas-green)',
-            transition: 'all 0.3s ease',
-            fontSize: '1rem',
-            cursor: 'pointer',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = COLORS.christmasGreenText;
-            e.currentTarget.style.color = 'white';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = 'white';
-            e.currentTarget.style.color = COLORS.christmasGreenText;
-          }}
+          style={secondaryActionStyle}
         >
           <span aria-hidden="true">📥</span> Import
         </button>
@@ -378,29 +333,16 @@ export function Dashboard() {
           type="button"
           onClick={() => setExportMenuOpen(true)}
           aria-label="Export all brigade routes"
-          style={{
-            padding: '0.875rem 1.25rem',
-            background: 'white',
-            color: 'var(--neutral-700)',
-            borderRadius: 'var(--border-radius-sm)',
-            fontWeight: 600,
-            fontFamily: 'var(--font-body)',
-            border: '2px solid var(--neutral-300)',
-            transition: 'all 0.3s ease',
-            fontSize: '1rem',
-            cursor: 'pointer',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.borderColor = 'var(--neutral-700)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.borderColor = 'var(--neutral-300)';
-          }}
+          style={secondaryActionStyle}
         >
           <span aria-hidden="true">📤</span> Export
         </button>
-        </div>
-      </div>
+        {brigade && (
+          <Link to={`/dashboard/${brigade.id}/settings`} aria-label="Brigade settings" style={secondaryActionStyle}>
+            <span aria-hidden="true">⚙️</span> Settings
+          </Link>
+        )}
+      </nav>
 
       {/* Search and Filter Bar */}
       <div style={{
@@ -483,6 +425,7 @@ export function Dashboard() {
                 backgroundColor: 'white',
               }}
             >
+              <option value="upcoming-asc">📅 Upcoming First</option>
               <option value="date-desc">📅 Newest First</option>
               <option value="date-asc">📅 Oldest First</option>
               <option value="name-asc">🔤 Name A-Z</option>
@@ -845,9 +788,12 @@ export function Dashboard() {
           )}
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))' }}>
+        <ul
+          aria-label="Routes"
+          style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))' }}
+        >
           {filteredRoutes.map(route => (
-            <div
+            <li
               key={route.id}
               style={{
                 backgroundColor: 'white',
@@ -870,10 +816,12 @@ export function Dashboard() {
                 e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.1)';
                 e.currentTarget.style.borderColor = 'var(--neutral-200)';
               }}
+              // Mouse convenience only: the whole card is clickable, while the
+              // title link below is the keyboard/screen-reader entry point.
               onClick={() => navigate(`/routes/${route.id}`)}
             >
               {/* Decorative corner accent */}
-              <div style={{
+              <div aria-hidden="true" style={{
                 position: 'absolute',
                 top: '-10px',
                 right: '-10px',
@@ -884,8 +832,14 @@ export function Dashboard() {
               
               {/* Header */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1rem' }}>
-                <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#212121', flex: 1 }}>
-                  <HighlightedText text={route.name} query={searchQuery} />
+                <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#212121', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <Link
+                    to={`/routes/${route.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ color: 'inherit', textDecoration: 'none' }}
+                  >
+                    <HighlightedText text={route.name} query={searchQuery} />
+                  </Link>
                 </h3>
                 <RouteStatusBadge status={route.status} />
               </div>
@@ -898,13 +852,8 @@ export function Dashboard() {
               )}
 
               {/* Date & Time */}
-              <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', fontSize: '0.875rem', color: '#616161' }}>
-                <div>
-                  📅 {route.date ? format(new Date(route.date), 'MMM dd, yyyy') : 'No date'}
-                </div>
-                <div>
-                  🕐 {route.startTime || 'No time'}
-                </div>
+              <div style={{ marginBottom: '1rem', fontSize: '0.875rem', color: '#616161' }}>
+                <span aria-hidden="true">📅</span> {formatRouteDateTime(route.date, route.startTime)}
               </div>
 
               {/* Stats */}
@@ -1098,9 +1047,9 @@ export function Dashboard() {
                   </>
                 )}
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       {/* Share Modal */}
