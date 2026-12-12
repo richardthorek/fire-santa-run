@@ -160,6 +160,9 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
         confirmLabel: 'Start run',
       });
       if (!confirmed) return;
+      // The confirmed Start run is the one explicit action that makes a run
+      // live. The navigator itself no longer changes status.
+      await handleStatusChange('active');
     }
     primeGeolocationPermission();
     navigate(`/routes/${route.id}/navigate`);
