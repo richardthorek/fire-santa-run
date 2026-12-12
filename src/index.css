@@ -373,6 +373,29 @@ input:focus, select:focus, textarea:focus {
   .tracker-live-dot { animation: none; box-shadow: 0 0 0 3px rgba(216, 35, 42, 0.3); }
 }
 
+/* Public tracker bottom sheet. Open, it takes 60% of the screen. */
+.tracking-sheet[data-open="true"]:not([data-dragging]) { height: 60%; }
+.tracking-sheet-grabber { height: 24px; }
+.tracking-sheet-grabber:focus-visible { outline-offset: -2px; }
+.tracking-status-line { min-height: 48px; }
+.tracking-sheet-stops-toggle { min-height: 48px; }
+.tracking-sheet-actions { margin-top: 0.75rem; }
+
+/* Short screens (a sideways phone): 60% would leave the stop list about
+ * 35px. Open, the sheet fills the space under the header instead, and the
+ * status line and rows are compacted; buttons keep a 44px target. */
+@media (max-height: 500px) {
+  .tracking-sheet[data-open="true"]:not([data-dragging]) {
+    height: calc(100% - 56px - env(safe-area-inset-top, 0px) - 0.5rem);
+  }
+  .tracking-sheet { max-height: calc(100% - 56px - env(safe-area-inset-top, 0px) - 0.5rem); }
+  .tracking-sheet-grabber { height: 20px; }
+  .tracking-status-line { min-height: 40px; }
+  .tracking-sheet-stops-toggle { min-height: 44px; }
+  .tracking-sheet-actions { margin-top: 0.375rem; }
+  .tracking-sheet-actions > * { min-height: 44px !important; }
+}
+
 /* Live Pulse Effect */
 .live-pulse {
   width: 20px;

@@ -9,8 +9,36 @@ import type { RouteStatus, RunStatus } from '../../types';
 
 export type StatusTone = 'waiting' | 'due' | 'live' | 'warn' | 'stopped';
 
+/**
+ * Which state the line describes. Screen readers hear a short message only
+ * when this changes, never when the minutes in "last seen" tick over.
+ */
+export type StatusState =
+  | 'waiting' | 'due' | 'late' | 'starting' | 'live' | 'stale' | 'reconnecting'
+  | 'paused' | 'stopped' | 'finished';
+
+/** Short screen-reader message for each state change. */
+export const STATE_ANNOUNCEMENTS: Record<StatusState, string> = {
+  waiting: 'Santa’s run has not started yet',
+  due: 'Santa is due to start any minute',
+  late: 'Santa’s run is running a little late',
+  starting: 'Santa’s run is starting',
+  live: 'Santa is live on the map',
+  stale: 'Santa’s signal may be patchy',
+  reconnecting: 'Reconnecting to Santa’s signal',
+  paused: 'Santa’s run is paused',
+  stopped: 'Santa’s been called away. The run has stopped',
+  finished: 'Santa’s run has finished',
+};
+
+/** The abort wording, kept from the old full-screen alert. */
+export const ABORTED_TITLE = 'Run stopped · Santa’s been called away';
+export const ABORTED_DEFAULT_DETAIL =
+  'The crew has been called to help with something urgent, so tonight’s run has stopped. We’ll share a new time as soon as we can — thank you for understanding.';
+
 export interface StatusLine {
   tone: StatusTone;
+  state: StatusState;
   /** Bold first line, e.g. "Live now · 2 of 5 stops". */
   title: string;
   /** Small second line, e.g. "On Main Rd · next stop est. 12:40 pm · 12 watching". */
@@ -70,19 +98,33 @@ export function describeStatusLine(input: StatusLineInput): StatusLine {
   const plannedStops = `${totalStops} ${stopsWord(totalStops)}`;
   const watching = viewerCount && viewerCount > 0 ? `${viewerCount} watching` : null;
 
+  const reconnecting = isReconnecting ? 'Reconnecting…' : null;
+
   if (routeStatus === 'completed' || runStatus === 'completed') {
-    return { tone: 'stopped', title: 'Run finished', detail: progress, showCountdown: false };
+    return { tone: 'stopped', state: 'finished', title: 'Run finished', detail: progress, showCountdown: false };
   }
 
+  // The status line is the only place the abort is shown (no floating alert).
   if (runStatus === 'aborted') {
-    return { tone: 'stopped', title: 'Run stopped', detail: runStatusMessage || 'Santa has been called away', showCountdown: false };
+    return {
+      tone: 'stopped',
+      state: 'stopped',
+      title: ABORTED_TITLE,
+      detail: runStatusMessage || ABORTED_DEFAULT_DETAIL,
+      showCountdown: false,
+    };
   }
 
   if (runStatus === 'paused') {
+    // "Paused · last seen 3 min ago"; the crew's own message is the second line.
+    const lastSeen = hasLocation
+      ? (isSignalStale ? `last seen ${staleMinutes} min ago` : 'last seen just now')
+      : null;
     return {
       tone: 'warn',
-      title: join('Paused', progress),
-      detail: runStatusMessage || (isSignalStale ? `Last seen ${staleMinutes} min ago` : 'Santa’s taking a quick break, back shortly'),
+      state: isReconnecting ? 'reconnecting' : 'paused',
+      title: join('Paused', isReconnecting ? 'reconnecting…' : lastSeen),
+      detail: join(runStatusMessage || 'Santa’s taking a quick break, back shortly', progress),
       showCountdown: false,
     };
   }
@@ -92,24 +134,27 @@ export function describeStatusLine(input: StatusLineInput): StatusLine {
     const next = nextStopEta ? `next stop ${estimatedLabel(nextStopEta, true)}` : null;
 
     if (isReconnecting) {
-      return { tone: 'warn', title: join('Reconnecting…', progress), detail: join(where, watching), showCountdown: false };
+      return { tone: 'warn', state: 'reconnecting', title: join('Reconnecting…', progress), detail: join(where, watching), showCountdown: false };
     }
     if (isSignalStale) {
       return {
         tone: 'warn',
+        state: 'stale',
         title: join(`Last seen ${staleMinutes} min ago`, progress),
         detail: join('Santa’s signal may be patchy', watching),
         showCountdown: false,
       };
     }
-    return { tone: 'live', title: join('Live now', progress), detail: join(where, next, watching), showCountdown: false };
+    return { tone: 'live', state: 'live', title: join('Live now', progress), detail: join(where, next, watching), showCountdown: false };
   }
 
+  // Before the first fix, reconnecting leads the second line in every state.
   if (routeStatus === 'active') {
     return {
       tone: 'due',
+      state: isReconnecting ? 'reconnecting' : 'starting',
       title: join('Starting now', plannedStops),
-      detail: isReconnecting ? 'Reconnecting…' : 'Waiting for Santa’s signal',
+      detail: reconnecting ?? 'Waiting for Santa’s signal',
       showCountdown: false,
     };
   }
@@ -117,15 +162,28 @@ export function describeStatusLine(input: StatusLineInput): StatusLine {
   if (countdownComplete && minutesRunLate !== null) {
     return {
       tone: 'due',
+      state: isReconnecting ? 'reconnecting' : 'late',
       title: 'Running a little late',
-      detail: join(`Was due ${startClock}`, 'this page updates itself'),
+      detail: join(reconnecting, `Was due ${startClock}`, !reconnecting && 'this page updates itself'),
       showCountdown: false,
     };
   }
 
   if (countdownComplete) {
-    return { tone: 'due', title: 'Starting any minute', detail: join(`Starts ${startClock}`, plannedStops), showCountdown: false };
+    return {
+      tone: 'due',
+      state: isReconnecting ? 'reconnecting' : 'due',
+      title: 'Starting any minute',
+      detail: join(reconnecting, `Starts ${startClock}`, plannedStops),
+      showCountdown: false,
+    };
   }
 
-  return { tone: 'waiting', title: 'Not started yet', detail: join(`Starts ${startClock}`, plannedStops), showCountdown: true };
+  return {
+    tone: 'waiting',
+    state: isReconnecting ? 'reconnecting' : 'waiting',
+    title: 'Not started yet',
+    detail: join(reconnecting, `Starts ${startClock}`, plannedStops),
+    showCountdown: true,
+  };
 }
