@@ -20,13 +20,13 @@
     "@hono/node-server": "^2.1.11",
     "applicationinsights": "^2.9.8",
     "hono": "^5.0.1",
-    "pdfkit": "^0.15.1",
+    "pdfkit": "^0.21.0",
     "web-push": "^3.6.7",
     "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/pdfkit": "^0.13.9",
+    "@types/pdfkit": "^0.17.7",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "rimraf": "^6.1.4",
