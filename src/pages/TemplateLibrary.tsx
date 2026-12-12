@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTemplates } from '../hooks/useTemplates';
 import { useRoutes } from '../hooks';
+import { useDialog } from '../components/ui/dialogContext';
 import { useAuth } from '../context';
 import { AppLayout, SEO } from '../components';
 import { createNewRoute, generateRouteId, generateWaypointId } from '../utils/routeHelpers';
@@ -35,6 +36,7 @@ export interface TemplateLibraryProps {
 }
 
 export function TemplateLibrary(_props: TemplateLibraryProps) {
+  const dialog = useDialog();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { templates, isLoading, error, deleteTemplate } = useTemplates();
@@ -63,7 +65,13 @@ export function TemplateLibrary(_props: TemplateLibraryProps) {
 
   const handleDeleteTemplate = async (template: RouteTemplate) => {
     if (template.isBuiltIn) return;
-    if (!confirm(`Delete template "${template.name}"? This cannot be undone.`)) return;
+    const ok = await dialog.confirm({
+      title: 'Delete template?',
+      message: `"${template.name}" will be deleted. This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
 
     setDeletingId(template.id);
     setActionError(null);

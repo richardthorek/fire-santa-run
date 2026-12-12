@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { useRoutes } from '../hooks';
+import { useDialog } from '../components/ui/dialogContext';
 import { useTileCache } from '../hooks/useTileCache';
 import { useAuth } from '../context';
 import {
@@ -30,6 +31,7 @@ export interface RouteDetailProps {
 
 export function RouteDetail({ routeId }: RouteDetailProps) {
   const navigate = useNavigate();
+  const dialog = useDialog();
   const { routes, getRoute, deleteRoute, saveRoute, archiveRoute, restoreRoute } = useRoutes();
   const { user } = useAuth();
   const [route, setRoute] = useState<Route | null>(null);
@@ -83,7 +85,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       navigate('/dashboard');
     } catch (err) {
       console.error('Failed to delete route:', err);
-      alert('Failed to delete route. Please try again.');
+      await dialog.alert('Failed to delete route. Please try again.');
       setIsDeleting(false);
     }
   };
@@ -98,7 +100,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       navigate(`/routes/${copy.id}`);
     } catch (err) {
       console.error('Failed to duplicate route:', err);
-      alert('Failed to duplicate route. Please try again.');
+      await dialog.alert('Failed to duplicate route. Please try again.');
       setIsDuplicating(false);
     }
   };
@@ -111,7 +113,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       navigate('/dashboard');
     } catch (err) {
       console.error('Failed to archive route:', err);
-      alert('Failed to archive route. Please try again.');
+      await dialog.alert('Failed to archive route. Please try again.');
       setIsArchiving(false);
     }
   };
@@ -126,33 +128,37 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       setRoute(updated);
     } catch (err) {
       console.error('Failed to restore route:', err);
-      alert('Failed to restore route. Please try again.');
+      await dialog.alert('Failed to restore route. Please try again.');
     } finally {
       setIsRestoring(false);
     }
   };
 
-  const handleEditClick = () => {
+  const handleEditClick = async () => {
     if (!route) return;
     if (!canEditRoute(route.status)) return;
     if (routeEditNeedsPublicWarning(route.status)) {
-      const confirmed = window.confirm(
-        'This run is public — changes will show on the tracking page and poster. Continue editing?'
-      );
+      const confirmed = await dialog.confirm({
+        title: 'Edit a public run?',
+        message: 'This run is public. Changes will show on the tracking page and poster.',
+        confirmLabel: 'Continue editing',
+      });
       if (!confirmed) return;
     }
     navigate(`/routes/${route.id}/edit`);
   };
 
-  const handleNavigateClick = () => {
+  const handleNavigateClick = async () => {
     if (!route || !canNavigate) {
-      alert('Route must have waypoints and navigation data. Please edit the route to add stops.');
+      await dialog.alert('Route must have waypoints and navigation data. Please edit the route to add stops.');
       return;
     }
     if (route.status === 'published') {
-      const confirmed = window.confirm(
-        'Starting this run will make Santa live for the public — the tracking page will show real-time location. Start now?'
-      );
+      const confirmed = await dialog.confirm({
+        title: 'Start this run?',
+        message: 'Starting this run will make Santa live for the public. The tracking page will show real-time location.',
+        confirmLabel: 'Start run',
+      });
       if (!confirmed) return;
     }
     primeGeolocationPermission();
@@ -192,7 +198,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       await saveRoute(updatedRoute);
     } catch (err) {
       console.error('Failed to save route status change:', err);
-      alert('Failed to update route status. Please try again.');
+      await dialog.alert('Failed to update route status. Please try again.');
       // Revert local state on error
       setRoute(route);
     }
@@ -205,9 +211,13 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
   const resetRun = async (target: 'draft' | 'published') => {
     if (!route) return;
     const label = target === 'draft' ? 'draft' : 'published';
-    if (!window.confirm(
-      `Reset this run to ${label}? Its start time, end time and duration will be cleared.`
-    )) return;
+    const ok = await dialog.confirm({
+      title: `Reset to ${label}?`,
+      message: `Its start time, end time and duration will be cleared.${route.status === 'active' ? ' The run is live, so the public tracking page will stop showing it.' : ''}`,
+      confirmLabel: `Reset to ${label}`,
+      danger: true,
+    });
+    if (!ok) return;
 
     const updatedRoute: Route = {
       ...route,
@@ -221,7 +231,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       await saveRoute(updatedRoute);
     } catch (err) {
       console.error('Failed to reset run:', err);
-      alert('Failed to reset the run. Please try again.');
+      await dialog.alert('Failed to reset the run. Please try again.');
       setRoute(route);
     }
   };
@@ -629,7 +639,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
             <button
               onClick={() => canNavigate
                 ? setPreviewModalOpen(true)
-                : alert('Route must have navigation data. Please edit the route to fetch directions.')
+                : void dialog.alert('Route must have navigation data. Please edit the route to fetch directions.')
               }
               disabled={!canNavigate}
               style={{
@@ -717,7 +727,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
 
             {/* Share Button */}
             <button
-              onClick={() => canShare ? setShareModalOpen(true) : alert('Route must be published before sharing')}
+              onClick={() => canShare ? setShareModalOpen(true) : void dialog.alert('Route must be published before sharing')}
               disabled={!canShare}
               style={{
                 padding: '0.875rem 1rem',
@@ -869,6 +879,37 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               </button>
             )}
 
+            {/* Unpublish: a published run that has not started can go back to
+                draft. The public page and QR stop working until it is
+                published again. */}
+            {route.status === 'published' && (
+              <button
+                onClick={async () => {
+                  const ok = await dialog.confirm({
+                    title: 'Unpublish this run?',
+                    message: 'The public page and QR code will stop working until you publish it again. Stops and settings are kept.',
+                    confirmLabel: 'Unpublish',
+                    danger: true,
+                  });
+                  if (ok) handleStatusChange('draft');
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: '140px',
+                  padding: '0.75rem 1rem',
+                  background: 'white',
+                  color: COLORS.neutral800,
+                  border: `2px solid ${COLORS.neutral700}`,
+                  borderRadius: FLOATING_PANEL.borderRadius.button,
+                  fontSize: '0.875rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                ↩ Unpublish (back to draft)
+              </button>
+            )}
+
             {/* Going live is handled by the primary Navigate/Start Run button
                 above (which opens the navigator, where tracking actually
                 begins) — no separate "start" action here, so there's only
@@ -915,10 +956,14 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
 
             {route.status === 'active' && (
               <button
-                onClick={() => {
-                  if (window.confirm('End this run now? The public tracking page will show the run as finished.')) {
-                    handleStatusChange('completed');
-                  }
+                onClick={async () => {
+                  const ok = await dialog.confirm({
+                    title: 'End this run now?',
+                    message: 'The public tracking page will show the run as finished.',
+                    confirmLabel: 'End run',
+                    danger: true,
+                  });
+                  if (ok) handleStatusChange('completed');
                 }}
                 style={{
                   flex: 1,

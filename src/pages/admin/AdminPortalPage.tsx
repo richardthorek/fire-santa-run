@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context';
 import { SEO } from '../../components/SEO';
+import { useDialog } from '../../components/ui/dialogContext';
 import { adminApi, AdminApiError, type AdminOverview, type AdminBrigade, type AdminRoute, type AdminUser, type ModerationFlag } from './adminApi';
 import './AdminPortalPage.css';
 
@@ -205,22 +206,28 @@ function Stat({ value, label }: { value: number; label: string }) {
 // ── Brigades ─────────────────────────────────────────────────────────────────
 
 function BrigadesTab({ onChange }: { onChange: () => void }) {
+  const dialog = useDialog();
   const { data, loading, error, reload } = useResource<AdminBrigade[]>(() => adminApi.brigades());
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   async function remove(b: AdminBrigade) {
-    if (!window.confirm(
-      `Delete "${b.name}" and everything scoped to it?\n\n` +
-      `• ${b.routeCount} run(s) and their viewer sessions\n• all memberships\n\nThis cannot be undone.`,
-    )) return;
+    const ok = await dialog.confirm({
+      title: `Delete "${b.name}"?`,
+      message:
+        `This removes everything scoped to it:\n` +
+        `• ${b.routeCount} run(s) and their viewer sessions\n• all memberships\n\nThis cannot be undone.`,
+      confirmLabel: 'Delete brigade',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(b.id);
     setActionError(null);
     try {
       const r = await adminApi.deleteBrigade(b.id);
       reload();
       onChange();
-      window.alert(`Deleted. Removed ${JSON.stringify(r.removed)}`);
+      await dialog.alert(`Deleted. Removed ${JSON.stringify(r.removed)}`);
     } catch (e) {
       setActionError(e instanceof AdminApiError ? e.message : 'Delete failed');
     } finally {
@@ -300,6 +307,7 @@ function BrigadesTab({ onChange }: { onChange: () => void }) {
 const RUN_STATUSES = ['', 'draft', 'published', 'active', 'completed', 'archived'];
 
 function RunsTab({ onChange }: { onChange: () => void }) {
+  const dialog = useDialog();
   const [status, setStatus] = useState('');
   const { data, loading, error, reload } = useResource<AdminRoute[]>(() => adminApi.routes(status ? { status } : undefined), status);
   const [busy, setBusy] = useState<string | null>(null);
@@ -307,7 +315,13 @@ function RunsTab({ onChange }: { onChange: () => void }) {
 
   async function act(kind: 'unpublish' | 'delete', r: AdminRoute) {
     const verb = kind === 'delete' ? 'Delete' : 'Unpublish';
-    if (!window.confirm(`${verb} "${r.name}" (${r.brigadeName})?${kind === 'delete' ? '\n\nThis also removes its viewer sessions and cannot be undone.' : ''}`)) return;
+    const ok = await dialog.confirm({
+      title: `${verb} "${r.name}"?`,
+      message: `${r.brigadeName}${kind === 'delete' ? '\n\nThis also removes its viewer sessions and cannot be undone.' : ''}`,
+      confirmLabel: verb,
+      danger: kind === 'delete',
+    });
+    if (!ok) return;
     setBusy(r.id);
     setActionError(null);
     try {
@@ -420,6 +434,7 @@ const FLAG_FILTERS: { value: '' | ModerationFlag['status']; label: string }[] = 
 ];
 
 function ModerationTab({ onChange }: { onChange: () => void }) {
+  const dialog = useDialog();
   const [filter, setFilter] = useState<'' | ModerationFlag['status']>('');
   const { data, loading, error, reload } = useResource<ModerationFlag[]>(
     () => adminApi.moderation(filter || undefined),
@@ -436,7 +451,11 @@ function ModerationTab({ onChange }: { onChange: () => void }) {
       : action === 'remove'
         ? 'Confirm you have taken the content down (edit the brigade / unpublish or delete the run first). Optional note:'
         : 'Optional note:';
-    const note = window.prompt(promptText);
+    const note = await dialog.prompt({
+      title: action === 'approve' ? 'Approve flag' : action === 'remove' ? 'Remove content' : 'Dismiss flag',
+      message: promptText,
+      confirmLabel: action === 'approve' ? 'Approve' : action === 'remove' ? 'Confirm removal' : 'Dismiss',
+    });
     // Cancel returns null: abort rather than applying the action without a note.
     if (note === null) return;
     setBusy(f.id);

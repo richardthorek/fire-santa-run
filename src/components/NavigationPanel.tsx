@@ -8,6 +8,7 @@ import { formatDistance } from '../utils/mapbox';
 import { ProgressBar } from './ProgressBar';
 import { TOUCH_TARGET } from '../utils/constants';
 import { useMemo } from 'react';
+import { useDialog } from './ui/dialogContext';
 
 export interface NavigationPanelProps {
   nextWaypoint: Waypoint | null;
@@ -48,6 +49,7 @@ export function NavigationPanel({
   rerouteCount = 0,
 }: NavigationPanelProps) {
   // Find waypoint after next - memoized to avoid recalculation on every render
+  const dialog = useDialog();
   const waypointAfterNext = useMemo(
     () => nextWaypoint 
       ? waypoints.find(wp => !wp.isCompleted && wp.order > nextWaypoint.order)
@@ -263,11 +265,15 @@ export function NavigationPanel({
               ✓ Arrived
             </button>
             <button
-              onClick={() => {
+              onClick={async () => {
                 // One-tap exit is too easy to hit by accident on the move.
-                if (window.confirm('Stop navigation? You will leave the navigator.')) {
-                  onStopNavigation();
-                }
+                const ok = await dialog.confirm({
+                  title: 'Stop navigation?',
+                  message: 'You will leave the navigator.',
+                  confirmLabel: 'Stop',
+                  danger: true,
+                });
+                if (ok) onStopNavigation();
               }}
               aria-label="Stop navigation"
               style={{

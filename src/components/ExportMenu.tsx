@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { useDialog } from './ui/dialogContext';
 import type { Route } from '../types';
 import type { Brigade } from '../storage/types';
 import { exportRoute, exportRoutes, openPrintableRouteSummary } from '../utils/routeExport';
@@ -26,6 +27,7 @@ const FORMATS: Array<{ format: 'json' | 'csv' | 'kml'; icon: string; label: stri
 ];
 
 export function ExportMenu({ route, routes, brigade, onClose }: ExportMenuProps) {
+  const dialog = useDialog();
   const dialogRef = useRef<HTMLDivElement>(null);
   const isBulk = !route;
   const count = isBulk ? (routes?.length ?? 0) : 1;
@@ -118,7 +120,13 @@ export function ExportMenu({ route, routes, brigade, onClose }: ExportMenuProps)
 
           {route && (
             <button
-              onClick={() => { openPrintableRouteSummary(route, brigade); onClose(); }}
+              onClick={async () => {
+                const opened = openPrintableRouteSummary(route, brigade);
+                onClose();
+                if (!opened) {
+                  await dialog.alert('Your browser blocked the print window. Allow pop-ups for this site, then try again.');
+                }
+              }}
               style={{
                 display: 'flex', alignItems: 'center', gap: '0.75rem',
                 padding: '0.875rem 1rem', textAlign: 'left',

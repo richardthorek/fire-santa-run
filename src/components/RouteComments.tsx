@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import type { Route, RouteComment } from '../types';
 import { COLORS } from '../utils/constants';
+import { useDialog } from './ui/dialogContext';
 
 export interface RouteCommentsProps {
   route: Route;
@@ -34,8 +35,9 @@ export function RouteComments({ route, currentUser, onSave }: RouteCommentsProps
   const [waypointId, setWaypointId] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialog = useDialog();
 
-  const comments = [...(route.comments ?? [])].sort(
+  const comments =[...(route.comments ?? [])].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
   const sortedWaypoints = [...route.waypoints].sort((a, b) => a.order - b.order);
@@ -69,7 +71,8 @@ export function RouteComments({ route, currentUser, onSave }: RouteCommentsProps
   };
 
   const handleDelete = async (commentId: string) => {
-    if (!confirm('Delete this comment?')) return;
+    const ok = await dialog.confirm({ message: 'Delete this comment?', confirmLabel: 'Delete', danger: true });
+    if (!ok) return;
     setIsSaving(true);
     setError(null);
     try {

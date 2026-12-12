@@ -290,11 +290,11 @@ export function buildPrintableRouteSummary(route: Route, brigade?: Pick<Brigade,
  * blank tab, and it ignores window.print() called on load; the Print button
  * in the page is tapped by the user instead.
  */
-export function openPrintableRouteSummary(route: Route, brigade?: Pick<Brigade, 'name' | 'logo' | 'themeColor'> | null): void {
+export function openPrintableRouteSummary(route: Route, brigade?: Pick<Brigade, 'name' | 'logo' | 'themeColor'> | null): boolean {
   const win = window.open('', '_blank');
   if (!win) {
-    alert('Please allow pop-ups to print the route summary.');
-    return;
+    // Blocked by the browser. Return false so the caller can explain in-app.
+    return false;
   }
   const html = buildPrintableRouteSummary(route, brigade);
   // The blob document gets its own opaque origin, so the escaped content never
@@ -304,6 +304,7 @@ export function openPrintableRouteSummary(route: Route, brigade?: Pick<Brigade, 
   win.location.href = url;
   // Revoke once the new tab has had time to load the blob
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
 }
 
 /** Export a single route in the chosen format and download it. */
