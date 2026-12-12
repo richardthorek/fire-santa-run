@@ -263,7 +263,12 @@ export function NavigationPanel({
               ✓ Arrived
             </button>
             <button
-              onClick={onStopNavigation}
+              onClick={() => {
+                // One-tap exit is too easy to hit by accident on the move.
+                if (window.confirm('Stop navigation? You will leave the navigator.')) {
+                  onStopNavigation();
+                }
+              }}
               aria-label="Stop navigation"
               style={{
                 padding: '1rem',

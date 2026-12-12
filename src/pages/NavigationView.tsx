@@ -162,31 +162,19 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   // Stable identity so NavigationMap's layer effect doesn't run every GPS tick.
   const viewerCells = useMemo(() => viewerPins?.cells ?? [], [viewerPins]);
 
-  // Start navigation once the user has granted the location tap, and mark
-  // the route as active. Gated on locationEnabled rather than firing on
-  // mount so the geolocation request carries the tap's user gesture.
+  // Start navigation once the user has granted the location tap. Gated on
+  // locationEnabled rather than firing on mount so the geolocation request
+  // carries the tap's user gesture.
+  //
+  // This does NOT change the run's status. Making a run live is an explicit,
+  // confirmed action on the Dashboard / RouteDetail ("Start run"). Opening the
+  // navigator on a published or draft run must never make it public.
   useEffect(() => {
     if (locationEnabled && !hasStarted) {
       startNavigation();
-
-      // Update route status to active — only if it isn't already, so
-      // resuming an in-progress run (e.g. after a reload) doesn't reset
-      // startedAt or re-trigger a status write.
-      if (route.status !== 'active') {
-        const activeRoute = {
-          ...route,
-          status: 'active' as const,
-          startedAt: new Date().toISOString(),
-        };
-        runMetaRef.current = { status: 'active', startedAt: activeRoute.startedAt };
-        saveRoute(activeRoute).catch(error => {
-          console.error('Failed to update route status:', error);
-        });
-      }
-
       setHasStarted(true);
     }
-  }, [locationEnabled, hasStarted, startNavigation, route, saveRoute]);
+  }, [locationEnabled, hasStarted, startNavigation]);
 
   const handleEnableLocation = useCallback(() => {
     // Unlock speechSynthesis synchronously inside this tap's call stack — iOS
