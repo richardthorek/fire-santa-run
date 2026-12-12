@@ -43,7 +43,8 @@ export const mockMapboxGL = () => {
     })),
   };
 
-  vi.mock('mapbox-gl', () => ({
+  // vi.doMock (not vi.mock): vi.mock is hoisted and Vitest 5 rejects it inside a function
+  vi.doMock('mapbox-gl', () => ({
     default: {
       Map: vi.fn(() => mockMap),
       Marker: vi.fn(() => ({
