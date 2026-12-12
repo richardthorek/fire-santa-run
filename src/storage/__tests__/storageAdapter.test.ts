@@ -1,16 +1,21 @@
 /**
  * Storage Adapter Tests
  * 
- * These tests verify that the storage adapter correctly switches between
- * localStorage and Azure Table Storage based on environment configuration.
- * 
- * Note: These tests require a test runner (e.g., Vitest) to be configured.
- * To run: npm test (once test infrastructure is set up)
+ * These tests verify that the storage adapter selection (selectStorageAdapter)
+ * picks localStorage, the HTTP API, or Azure Table Storage based on explicit
+ * environment inputs. The exported singleton is built from the real env and is
+ * not exercised here.
+ *
+ * To run: npx vitest run src/storage/__tests__/storageAdapter.test.ts
  * 
  * @vitest-environment jsdom
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { selectStorageAdapter } from '../index';
+import { LocalStorageAdapter } from '../localStorage';
+import { LazyAzureStorageAdapter } from '../lazyAzure';
+import { HttpStorageAdapter } from '../http';
 
 // Hoisted mocks for Azure Table client to avoid reference errors during module mocking
 const tableClientMocks = vi.hoisted(() => {
@@ -34,83 +39,73 @@ vi.mock('@azure/data-tables', () => ({
   }
 }));
 
-describe('Storage Adapter Factory', () => {
-  beforeEach(() => {
-    // Reset environment variables and mocks before each test
-    vi.resetModules();
-    vi.clearAllMocks();
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-    tableClientMocks.fromConnectionString.mockClear();
+describe('Storage Adapter Factory (selectStorageAdapter)', () => {
+  const CONN = 'DefaultEndpointsProtocol=https;AccountName=test;AccountKey=key;EndpointSuffix=core.windows.net';
 
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tableClientMocks.fromConnectionString.mockClear();
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  describe('Dev mode without Azure credentials', () => {
-    it('should use LocalStorageAdapter when VITE_DEV_MODE=true and no Azure credentials', async () => {
-      // Mock environment
-      vi.stubEnv('VITE_DEV_MODE', 'true');
-      vi.stubEnv('VITE_AZURE_STORAGE_CONNECTION_STRING', '');
-      
-      // Import after setting env vars
-      const { storageAdapter } = await import('../index');
-      
-      // Verify it's localStorage adapter (check for localStorage-specific methods)
-      expect(storageAdapter.constructor.name).toBe('LocalStorageAdapter');
-    });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  describe('Dev mode with Azure credentials', () => {
-    it('should use AzureTableStorageAdapter with "dev" prefix when VITE_DEV_MODE=true and Azure credentials present', async () => {
-      // Mock environment
-      vi.stubEnv('VITE_DEV_MODE', 'true');
-      vi.stubEnv('VITE_AZURE_STORAGE_CONNECTION_STRING', 'DefaultEndpointsProtocol=https;AccountName=devtest;AccountKey=testkey123;EndpointSuffix=core.windows.net');
-      
-      // Import after setting env vars
-      const { storageAdapter } = await import('../index');
-      
-      // Verify it's Azure adapter
-      expect(storageAdapter.constructor.name).toBe('LazyAzureStorageAdapter');
-      
-      // Verify console log indicates dev prefix usage
-      expect(console.info).toHaveBeenCalledWith(
-        expect.stringContaining('Dev mode with Azure credentials')
-      );
-      expect(console.info).toHaveBeenCalledWith(
-        expect.stringContaining('dev')
-      );
-    });
+  it('browser dev mode uses LocalStorageAdapter (ignores Azure credentials)', () => {
+    const adapter = selectStorageAdapter({ isDevMode: true, connectionString: CONN, isBrowser: true });
+    expect(adapter).toBeInstanceOf(LocalStorageAdapter);
   });
 
-  describe('Production mode', () => {
-    it('should use AzureTableStorageAdapter without prefix when VITE_DEV_MODE=false', async () => {
-      // Mock environment
-      vi.stubEnv('VITE_DEV_MODE', 'false');
-      vi.stubEnv('VITE_AZURE_STORAGE_CONNECTION_STRING', 'DefaultEndpointsProtocol=https;AccountName=prod;AccountKey=prodkey123;EndpointSuffix=core.windows.net');
-      
-      // Import after setting env vars
-      const { storageAdapter } = await import('../index');
-      
-      // Verify it's Azure adapter
-      expect(storageAdapter.constructor.name).toBe('LazyAzureStorageAdapter');
-      
-      // Verify console log indicates production mode
-      expect(console.info).toHaveBeenCalledWith(
-        expect.stringContaining('Production mode')
-      );
-    });
+  it('browser production uses HttpStorageAdapter (never Azure)', () => {
+    const adapter = selectStorageAdapter({ isDevMode: false, connectionString: CONN, isBrowser: true });
+    expect(adapter).toBeInstanceOf(HttpStorageAdapter);
+  });
 
-    it('should throw error when VITE_DEV_MODE=false and no Azure credentials', async () => {
-      // Mock environment
-      vi.stubEnv('VITE_DEV_MODE', 'false');
-      vi.stubEnv('VITE_AZURE_STORAGE_CONNECTION_STRING', '');
-      
-      // Import should throw error
-      await expect(async () => {
-        await import('../index');
-      }).rejects.toThrow('Production mode requires Azure Storage connection string');
-    });
+  it('browser production without credentials uses HttpStorageAdapter', () => {
+    const adapter = selectStorageAdapter({ isDevMode: false, connectionString: undefined, isBrowser: true });
+    expect(adapter).toBeInstanceOf(HttpStorageAdapter);
+  });
+
+  it('non-browser dev mode with credentials uses LazyAzureStorageAdapter with "dev" prefix', async () => {
+    const adapter = selectStorageAdapter({ isDevMode: true, connectionString: CONN, isBrowser: false });
+    expect(adapter).toBeInstanceOf(LazyAzureStorageAdapter);
+    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('Dev mode with Azure credentials'));
+
+    // The prefix only shows up once the Azure adapter is built on first use.
+    // The mocked client returns no entity, so the call rejects; we only need the
+    // lazy load to construct the Azure adapter and open its tables.
+    await adapter.getBrigade('b1').catch(() => undefined);
+    expect(tableClientMocks.fromConnectionString).toHaveBeenCalledWith(CONN, 'devbrigades');
+  });
+
+  it('non-browser production with credentials uses LazyAzureStorageAdapter without prefix', async () => {
+    const adapter = selectStorageAdapter({ isDevMode: false, connectionString: CONN, isBrowser: false });
+    expect(adapter).toBeInstanceOf(LazyAzureStorageAdapter);
+    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('Production mode'));
+
+    // The mocked client returns no entity, so the call rejects; we only need the
+    // lazy load to construct the Azure adapter and open its tables.
+    await adapter.getBrigade('b1').catch(() => undefined);
+    expect(tableClientMocks.fromConnectionString).toHaveBeenCalledWith(CONN, 'brigades');
+    expect(tableClientMocks.fromConnectionString).not.toHaveBeenCalledWith(CONN, 'devbrigades');
+  });
+
+  it('non-browser dev mode without credentials uses LocalStorageAdapter', () => {
+    const adapter = selectStorageAdapter({ isDevMode: true, connectionString: undefined, isBrowser: false });
+    expect(adapter).toBeInstanceOf(LocalStorageAdapter);
+  });
+
+  it('non-browser production without credentials falls back to HttpStorageAdapter', () => {
+    const adapter = selectStorageAdapter({ isDevMode: false, connectionString: undefined, isBrowser: false });
+    expect(adapter).toBeInstanceOf(HttpStorageAdapter);
+    expect(tableClientMocks.fromConnectionString).not.toHaveBeenCalled();
+  });
+
+  it('empty connection string counts as no credentials', () => {
+    const adapter = selectStorageAdapter({ isDevMode: false, connectionString: '', isBrowser: false });
+    expect(adapter).toBeInstanceOf(HttpStorageAdapter);
   });
 });
 
