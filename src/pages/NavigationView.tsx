@@ -155,7 +155,9 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     isNavigating: navigationState.isNavigating,
     nextWaypointEta: navigationState.etaToNextWaypoint || undefined,
   });
-  broadcastRunCompletedRef.current = broadcastRunCompleted;
+  useEffect(() => {
+    broadcastRunCompletedRef.current = broadcastRunCompleted;
+  }, [broadcastRunCompleted]);
 
   // Stable identity so NavigationMap's layer effect doesn't run every GPS tick.
   const viewerCells = useMemo(() => viewerPins?.cells ?? [], [viewerPins]);
@@ -248,7 +250,9 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     });
     await sendRouteUpdate('unplanned', update.nextWaypointName);
   }, [route, updatedRoute, saveRoute, sendRouteUpdate]);
-  handleReroutedRef.current = handleRerouted;
+  useEffect(() => {
+    handleReroutedRef.current = handleRerouted;
+  }, [handleRerouted]);
 
   const handleEmergencyStop = useCallback(() => {
     broadcastRunStatus('aborted', 'Santa has been called away to help. We’ll share a new time as soon as we can.');
