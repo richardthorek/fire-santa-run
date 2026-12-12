@@ -49,8 +49,9 @@ cleanup note for why.
 
 Production hosting is Azure Container Apps + Hono. The historical Azure Static
 Web Apps deployment and the later Azure App Service deployment are both
-retired (the legacy SWA workflow now runs quality checks only, and
-`staticwebapp.config.json` is not a production deploy target).
+retired. There is no `staticwebapp.config.json` in the repo: the single
+container serves the built SPA and its routing (SPA fallback, `/api/*`) from
+`server/` (see `server/src/main.ts` and `server/src/app.ts`).
 
 ## Frontend
 
@@ -103,7 +104,7 @@ StationKit suite, and Station Manager is the suite's identity/licensing
 provider for all three suite apps.
 
 - **Bearer-token federation** — every request carries a Station Manager JWT.
-  `validateToken()` (`server/src/utils/auth.ts` / `api/src/utils/auth.ts`)
+  `validateToken()` (`server/src/utils/auth.ts`)
   validates it by calling `GET {SUITE_AUTH_URL}/api/auth/me` on Station
   Manager (60s in-memory cache); the response's `organizationId` and `role`
   (`owner | admin | viewer`) become the request's `AuthResult`. `DEV_MODE`

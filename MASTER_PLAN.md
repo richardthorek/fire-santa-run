@@ -85,8 +85,8 @@ Manager**, the StationKit suite's identity/licensing provider:
   Manager `organizationId` — no separate claiming flow. The brigade record
   auto-provisions on first sign-in from a Station-Manager-authenticated user
   whose org doesn't have one yet.
-- **Bearer-token federation, no shared secret.** Both backends (`server/`,
-  `api/`) validate every request by calling Station Manager's
+- **Bearer-token federation, no shared secret.** The backend (`server/`)
+  validates every request by calling Station Manager's
   `GET /api/auth/me`; the response's `organizationId`/`role` drive
   authorization (`checkBrigadeAccess`) directly — no local membership table.
 - **Silent cross-subdomain SSO.** The client tries Station Manager's

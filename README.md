@@ -250,9 +250,7 @@ fire-santa-run/
 ├── .github/
 │   ├── workflows/          # CI/CD pipelines (quality + Container Apps deploy)
 │   └── copilot-instructions.md
-├── api/                    # Azure Functions — local dev API (npm run dev) + legacy path
-│   └── src/                # API function implementations
-├── server/                 # Hono backend — PRODUCTION API on Azure Container Apps
+├── server/                 # Hono backend — the only API (production on Azure Container Apps; local dev via npm run dev)
 │   └── src/
 ├── infra/                  # Bicep IaC and deployment script
 │   ├── main.bicep
