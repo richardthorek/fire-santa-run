@@ -143,6 +143,53 @@ export function formatRouteStartDateTime(
 }
 
 /**
+ * A short one-line start for the tracker header, in the viewer's zone:
+ * "Sun 13 Dec · 12:30 pm AEDT".
+ */
+export function formatRouteStartShort(
+  date: string,
+  startTime: string,
+  eventZone: string = DEFAULT_ROUTE_TIME_ZONE,
+  viewerZone: string = deviceTimeZone(),
+): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(startTime)) return `${date} · ${startTime}`;
+  const epoch = zonedDateTimeToEpoch(date, startTime, eventZone);
+  if (Number.isNaN(epoch)) return `${date} · ${startTime}`;
+  const at = new Date(epoch);
+  const day = at.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: viewerZone });
+  const clock = at.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: viewerZone });
+  return `${day.replace(/,/g, '')} · ${clock}`;
+}
+
+/** The start as a clock time on the viewer's device, e.g. "12:30 pm". */
+export function formatRouteStartClock(
+  date: string,
+  startTime: string,
+  eventZone: string = DEFAULT_ROUTE_TIME_ZONE,
+  viewerZone: string = deviceTimeZone(),
+): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(startTime)) return startTime;
+  const epoch = zonedDateTimeToEpoch(date, startTime, eventZone);
+  if (Number.isNaN(epoch)) return startTime;
+  return new Date(epoch).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: viewerZone });
+}
+
+/**
+ * The tracker's one countdown, as a single string: "00:13:42", or
+ * "2d 04:13" once it is a day or more away.
+ */
+export function formatCountdownClock(totalMs: number): string {
+  if (!Number.isFinite(totalMs) || totalMs <= 0) return '00:00:00';
+  const totalSeconds = Math.floor(totalMs / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}d ${padCountdownUnit(hours)}:${padCountdownUnit(minutes)}`;
+  return `${padCountdownUnit(hours)}:${padCountdownUnit(minutes)}:${padCountdownUnit(seconds)}`;
+}
+
+/**
  * Format the organiser's start time in the event's own zone, for material that
  * is read at the venue, such as the poster: "Thu 24 Dec, 7:30 pm ACDT".
  */

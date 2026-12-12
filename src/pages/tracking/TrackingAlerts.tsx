@@ -42,7 +42,7 @@ export function TrackingRerouteNotice({ message, onDismiss }: TrackingRerouteNot
       aria-live="polite"
       style={{
         position: 'absolute',
-        top: 'calc(env(safe-area-inset-top, 0px) + 9.5rem)',
+        top: 'calc(env(safe-area-inset-top, 0px) + 56px + 0.75rem)',
         left: '0.75rem',
         right: '0.75rem',
         zIndex: 1100,

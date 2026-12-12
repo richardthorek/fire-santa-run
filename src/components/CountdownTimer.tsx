@@ -1,7 +1,8 @@
 /**
  * CountdownTimer component
  * Displays a live HH:MM:SS countdown until a route's scheduled start time.
- * Shown on the public tracking page before Santa's run begins.
+ * The public tracker shows its own one-line countdown in the status line;
+ * this larger display has no share button or call-to-action of its own.
  */
 
 import { useEffect, useReducer, useRef } from 'react';
@@ -16,11 +17,9 @@ export interface CountdownTimerProps {
   timeZone?: string;
   /** Called once when the countdown reaches zero */
   onComplete?: () => void;
-  /** Called when the user clicks the Share button */
-  onShare?: () => void;
 }
 
-export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onShare }: CountdownTimerProps) {
+export function CountdownTimer({ startDate, startTime, timeZone, onComplete }: CountdownTimerProps) {
   // Tick counter — incremented by setInterval to trigger re-renders.
   // Using useReducer so dispatch is stable and the interval only restarts
   // when startDate/startTime change, not on every render.
@@ -179,61 +178,6 @@ export function CountdownTimer({ startDate, startTime, timeZone, onComplete, onS
       >
         📅 {formattedStart}
       </p>
-
-      {/* CTA message */}
-      <div
-        style={{
-          padding: '0.625rem 1rem',
-          background: 'linear-gradient(135deg, rgba(255, 230, 0, 0.15), rgba(255, 167, 38, 0.15))',
-          borderRadius: 'var(--border-radius-xs)',
-          border: '1px solid rgba(255, 167, 38, 0.4)',
-          width: '100%',
-        }}
-      >
-        <p
-          style={{
-            margin: 0,
-            fontSize: '0.875rem',
-            fontWeight: 600,
-            color: 'var(--text-primary, var(--neutral-800))',
-            fontFamily: 'var(--font-body)',
-          }}
-        >
-          🔔 Check back soon! Share this page so your family can follow along.
-        </p>
-      </div>
-
-      {/* Share button */}
-      {onShare && (
-        <button
-          onClick={onShare}
-          aria-label="Share Santa's route"
-          style={{
-            padding: '0.625rem 1.5rem',
-            background: 'var(--santa-red)',
-            color: 'white',
-            border: 'none',
-            borderRadius: 'var(--border-radius-sm)',
-            fontSize: '0.875rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            transition: 'all 0.3s ease',
-            boxShadow: '0 2px 8px rgba(211, 47, 47, 0.35)',
-            fontFamily: 'var(--font-body)',
-            width: '100%',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 4px 12px rgba(211, 47, 47, 0.45)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '0 2px 8px rgba(211, 47, 47, 0.35)';
-          }}
-        >
-          🔗 Share Santa's Route
-        </button>
-      )}
     </div>
   );
 }

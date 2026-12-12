@@ -3,6 +3,7 @@ import mapboxgl from 'mapbox-gl';
 import { MAPBOX_CONFIG, DEFAULT_MAP_STYLE } from '../../config/mapbox';
 import type { Route } from '../../types';
 import { escapeHtml } from '../../utils/htmlEscape';
+import { framePadding } from './mapInsets';
 
 /**
  * Bounds that frame the whole run: every stop, the drawn path and, once known,
@@ -25,18 +26,9 @@ export function routeBounds(
 
 /**
  * Padding that keeps the framed route clear of the floating header (top) and
- * the bottom sheet, scaled to the map's size so small phones still fit.
+ * the bottom sheet. Uses their measured heights; see mapInsets.ts.
  */
-export function framePadding(container: HTMLElement | null): mapboxgl.PaddingOptions {
-  const h = container?.clientHeight || 600;
-  const w = container?.clientWidth || 400;
-  return {
-    top: Math.round(Math.min(140, h * 0.2)),
-    bottom: Math.round(Math.min(280, h * 0.35)),
-    left: Math.round(Math.min(60, w * 0.1)),
-    right: Math.round(Math.min(60, w * 0.1)),
-  };
-}
+export { framePadding };
 
 /** Fit the camera to the route (and Santa, when given). */
 export function frameRoute(

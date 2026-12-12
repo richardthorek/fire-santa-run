@@ -1,7 +1,11 @@
 export { TrackingLoadingScreen, TrackingNotFoundScreen } from './TrackingStates';
 export { TrackingAbortedAlert, TrackingRerouteNotice } from './TrackingAlerts';
-export { TrackingStatusChips } from './TrackingStatusChips';
 export { TrackingHeader } from './TrackingHeader';
-export { TrackingSantaStatus } from './TrackingSantaStatus';
+export { TrackingStatusLine } from './TrackingStatusLine';
+export { describeStatusLine, estimatedLabel } from './statusLine';
+export type { StatusLine, StatusLineInput, StatusTone } from './statusLine';
+export { TrackingSheet } from './TrackingSheet';
+export { TrackingShareButton } from './TrackingShareButton';
+export { shareRouteOrFallback } from './shareRoute';
 export { TrackingNotifyCard } from './TrackingNotifyCard';
-export { TrackingSpotCard } from './TrackingSpotCard';
+export { TrackingSpotAction, TrackingSpotSharing } from './TrackingSpotCard';

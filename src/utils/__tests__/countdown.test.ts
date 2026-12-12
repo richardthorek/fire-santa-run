@@ -3,7 +3,24 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getCountdownTime, padCountdownUnit, formatCountdownCompact, formatRouteStartDateTime, formatEventStartInEventZone, zonedDateTimeToEpoch } from '../countdown';
+import { getCountdownTime, padCountdownUnit, formatCountdownCompact, formatRouteStartDateTime, formatEventStartInEventZone, zonedDateTimeToEpoch, formatRouteStartShort, formatRouteStartClock, formatCountdownClock } from '../countdown';
+
+describe('tracker header and status line formats', () => {
+  it('formats a short one-line start for the header', () => {
+    expect(formatRouteStartShort('2026-12-13', '12:30', 'Australia/Sydney', 'Australia/Sydney')).toMatch(/^Sun 13 Dec · 12:30\s?pm AEDT$/i);
+  });
+
+  it('formats the start as a clock time on the viewer zone', () => {
+    expect(formatRouteStartClock('2026-12-13', '12:30', 'Australia/Sydney', 'Australia/Sydney')).toMatch(/^12:30\s?pm$/i);
+    expect(formatRouteStartClock('2026-12-13', '12:30', 'Australia/Sydney', 'Australia/Adelaide')).toMatch(/^12:00\s?pm$/i);
+  });
+
+  it('formats the single countdown', () => {
+    expect(formatCountdownClock((13 * 60 + 42) * 1000)).toBe('00:13:42');
+    expect(formatCountdownClock(((2 * 24 + 4) * 3600 + 13 * 60) * 1000)).toBe('2d 04:13');
+    expect(formatCountdownClock(0)).toBe('00:00:00');
+  });
+});
 
 /** The fake clocks above are local wall-clock times, so these tests read the start in the machine's zone. */
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
