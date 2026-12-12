@@ -7,6 +7,7 @@ const chain = vi.hoisted(() => {
     'setAutoCollectConsole',
     'setAutoCollectExceptions',
     'setAutoCollectPerformance',
+    'setAutoCollectRequests',
     'setAutoCollectDependencies',
     'setSendLiveMetrics',
     'start',
@@ -53,6 +54,9 @@ describe('initAppInsights', () => {
     expect(chain.setAutoCollectConsole).toHaveBeenCalledWith(true, true);
     expect(chain.setAutoCollectExceptions).toHaveBeenCalledWith(true);
     expect(chain.setAutoCollectPerformance).toHaveBeenCalledWith(false, false);
+    // Incoming request spans leak raw query strings (GHSA-3v2p-hm54-8qcq);
+    // they must stay off until instrumentation-http >=0.222.0 is available.
+    expect(chain.setAutoCollectRequests).toHaveBeenCalledWith(false);
     expect(chain.setAutoCollectDependencies).toHaveBeenCalledWith(false);
     expect(chain.setSendLiveMetrics).toHaveBeenCalledWith(false);
     expect(chain.start).toHaveBeenCalledTimes(1);

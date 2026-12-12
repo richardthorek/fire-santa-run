@@ -5,8 +5,17 @@
  * Query params:
  * - routeId (required)
  * - role: viewer (default, anonymous) | broadcaster | editor
- * - token: required for broadcaster/editor — the signed token minted by the
- *          authenticated negotiate endpoint (browsers can't set WS auth headers).
+ * - token: LEGACY only — older cached clients put the signed token here.
+ *
+ * Privileged roles (broadcaster/editor) authenticate with the short-lived,
+ * single-use signed token minted by the authenticated negotiate endpoint.
+ * Browsers can't set an Authorization header on a WebSocket handshake, so
+ * current clients send it in the Sec-WebSocket-Protocol header as
+ * `new WebSocket(url, [WS_AUTH_PROTOCOL, token])` — keeping it out of the URL
+ * and therefore out of ingress/access logs. The server selects
+ * WS_AUTH_PROTOCOL (never echoes the token back). The ?token= query form is
+ * still accepted so service-worker-cached clients keep working; remove it
+ * once those have aged out.
  *
  * Viewers connect read-only and anonymously. Broadcasters receive viewer-count
  * updates here but SEND location via POST /api/broadcast. Editors exchange
@@ -17,7 +26,24 @@ import type { Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { hub, MAX_TOTAL_CONNECTIONS } from './hub.js';
-import { verifyWsToken, type RealtimeRole } from './wsToken.js';
+import { consumeWsToken, WS_AUTH_PROTOCOL, type RealtimeRole } from './wsToken.js';
+
+/**
+ * Pull the privileged-connection token out of the upgrade request: the
+ * Sec-WebSocket-Protocol header first (`fsr.auth.v1, <token>`), else the
+ * legacy ?token= query param. Exported for tests.
+ */
+export function extractWsToken(protocolHeader: string | string[] | undefined, url: URL): string | null {
+  const raw = Array.isArray(protocolHeader) ? protocolHeader.join(',') : protocolHeader;
+  if (raw) {
+    const offered = raw.split(',').map((p) => p.trim()).filter(Boolean);
+    if (offered.includes(WS_AUTH_PROTOCOL)) {
+      const token = offered.find((p) => p !== WS_AUTH_PROTOCOL);
+      if (token) return token;
+    }
+  }
+  return url.searchParams.get('token');
+}
 import { alertOps } from '../utils/opsAlert.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -34,7 +60,12 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 }
 
 export function attachRealtime(server: Server): { drain: () => void } {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    // Select our auth marker protocol when offered; never echo the token.
+    // Returning false (no protocol) for anything else matches prior behaviour.
+    handleProtocols: (protocols) => (protocols.has(WS_AUTH_PROTOCOL) ? WS_AUTH_PROTOCOL : false),
+  });
 
   server.on('upgrade', (req, socket, head) => {
     let url: URL;
@@ -61,7 +92,7 @@ export function attachRealtime(server: Server): { drain: () => void } {
 
     // Privileged roles must present the signed token from negotiate.
     if (role === 'broadcaster' || role === 'editor') {
-      const claims = verifyWsToken(url.searchParams.get('token'));
+      const claims = consumeWsToken(extractWsToken(req.headers['sec-websocket-protocol'], url));
       if (!claims || claims.routeId !== routeId || claims.role !== role) {
         rejectUpgrade(socket, 401, 'Unauthorized');
         return;

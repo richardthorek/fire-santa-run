@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { rateLimit } from '../utils/rateLimit.js';
 import { validateToken, checkBrigadeAccess } from '../utils/auth.js';
 import { getTableClient, isDevMode } from '../utils/storage.js';
-import { signWsToken } from '../realtime/wsToken.js';
+import { signWsToken, WS_AUTH_PROTOCOL } from '../realtime/wsToken.js';
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 
@@ -92,12 +92,22 @@ async function handleNegotiate(c: Context) {
     // and editor connections carry the signed token minted here (this call is
     // already authenticated), which the WS upgrade handler verifies.
     const wsBase = resolveWsBase(c.req.url, c.req.header('host'));
+    //
+    // Current clients send ?tokenTransport=protocol: the token is returned as
+    // a separate field and the client offers it in Sec-WebSocket-Protocol, so
+    // it never appears in the WS URL (and so never in ingress access logs).
+    // Older cached clients omit it and get the legacy URL with ?token=.
     const params = new URLSearchParams({ routeId, role });
+    let token: string | undefined;
     if (role === 'broadcaster' || role === 'editor') {
-      params.set('token', signWsToken(routeId, role));
+      token = signWsToken(routeId, role);
+      if (c.req.query('tokenTransport') !== 'protocol') params.set('token', token);
     }
     const url = `${wsBase}/api/ws?${params.toString()}`;
 
+    if (token && c.req.query('tokenTransport') === 'protocol') {
+      return c.json({ url, role, routeId, token, protocol: WS_AUTH_PROTOCOL }, 200);
+    }
     return c.json({ url, role, routeId }, 200);
   } catch (error: unknown) {
     console.error('Error generating realtime connection URL:', error);

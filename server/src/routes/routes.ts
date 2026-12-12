@@ -9,6 +9,15 @@ import { fromChunkedProps, toChunkedProps } from '../utils/chunkedJson.js';
 import { buildPlan, sendPlan, isPlausibleEmail } from '../utils/runPlanService.js';
 import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
+import { consumeRateLimit, type RateLimitOptions } from '../utils/rateLimit.js';
+import { findRouteEntityById, needsScan, rememberRouteLocation } from '../utils/publicRouteLookup.js';
+
+/**
+ * Per-IP budget for anonymous lookups that miss the routeId cache and need a
+ * cross-partition scan. A real viewer costs at most one scan per route per
+ * server instance, so 20/min only bites on ID enumeration.
+ */
+const ANON_ROUTE_SCAN_LIMIT: RateLimitOptions = { name: 'route-lookup-scan', limit: 20, windowMs: 60_000 };
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 
@@ -287,6 +296,7 @@ routesRouter.get('/:id', async (c) => {
       try {
         const entity = await client.getEntity(brigadeId, routeId);
         const route = entityToRoute(entity);
+        rememberRouteLocation(routeId, brigadeId);
         const authResult = await validateToken(c.req.raw);
         const isMember = authResult.authenticated && authResult.organizationId === brigadeId;
         if (isMember) return c.json(route);
@@ -298,15 +308,22 @@ routesRouter.get('/:id', async (c) => {
       }
     }
 
-    // Anonymous lookup (public /track/:id): route IDs are globally unique, so
-    // a RowKey scan finds at most one. Only publicly visible statuses are served.
-    const entities = client.listEntities({
-      queryOptions: { filter: `RowKey eq '${escapeODataValue(routeId)}'` }
-    });
-    for await (const entity of entities) {
+    // Anonymous lookup (public /track/:id): route IDs are globally unique.
+    // The routeId -> brigadeId mapping is cached, so a known route is a point
+    // read; only an uncached ID needs the cross-partition scan, and that
+    // expensive path alone is rate limited per IP (viewers of a real route
+    // hit the cache and are never limited, even many behind one shared IP).
+    if (needsScan(routeId)) {
+      const retryAfterSeconds = consumeRateLimit(c, ANON_ROUTE_SCAN_LIMIT);
+      if (retryAfterSeconds !== null) {
+        c.header('Retry-After', String(retryAfterSeconds));
+        return c.json({ error: 'Too many requests — please slow down' }, 429);
+      }
+    }
+    const entity = await findRouteEntityById(client, routeId);
+    if (entity) {
       const route = entityToRoute(entity);
       if (PUBLIC_ROUTE_STATUSES.has(route.status)) return c.json(redactForPublic(route));
-      break;
     }
     return c.json({ error: 'Route not found' }, 404);
   } catch (error) {
@@ -352,6 +369,8 @@ routesRouter.post('/', async (c) => {
       return c.json({ error: 'Route already exists' }, 409);
     }
     await client.createEntity(routeToEntity(route));
+    // Clears any cached "not found" for this id on this instance.
+    rememberRouteLocation(route.id, route.brigadeId);
     console.log(`Created route: ${route.id} for brigade: ${route.brigadeId} by user: ${authResult.userId}`);
     emitMetric('route_created', { routeId: route.id, brigadeId: route.brigadeId });
     return c.json(route, 201);
