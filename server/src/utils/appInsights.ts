@@ -39,6 +39,16 @@ export function initAppInsights(): void {
       .setAutoCollectExceptions(true)
       // v3 requires both arguments (enable, collectExtendedMetrics).
       .setAutoCollectPerformance(false, false)
+      // Incoming-request collection is OFF on purpose (security audit
+      // 2026-12, GHSA-3v2p-hm54-8qcq): @opentelemetry/instrumentation-http
+      // <0.222.0 writes the raw inbound query string into server spans
+      // (`url.query`) with no redaction, so any credential ever passed in a
+      // query string would be exported to App Insights in plaintext. The
+      // newest applicationinsights / @azure/monitor-opentelemetry still pin
+      // ^0.221.0, so there is no semver-compatible fix yet. With dependencies
+      // also disabled, the shim turns the http instrumentation off entirely.
+      // Re-enable once applicationinsights ships instrumentation-http >=0.222.0.
+      .setAutoCollectRequests(false)
       .setAutoCollectDependencies(false)
       .setSendLiveMetrics(false)
       .start();
