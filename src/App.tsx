@@ -34,6 +34,7 @@ const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then(m 
 const TermsPage = lazy(() => import('./pages/TermsPage').then(m => ({ default: m.TermsPage })));
 const HelpPage = lazy(() => import('./pages/HelpPage').then(m => ({ default: m.HelpPage })));
 const RoutePosterPage = lazy(() => import('./pages/RoutePosterPage').then(m => ({ default: m.RoutePosterPage })));
+const RoutePreviewPage = lazy(() => import('./pages/RoutePreviewPage').then(m => ({ default: m.RoutePreviewPage })));
 const AdminPortalPage = lazy(() => import('./pages/admin').then(m => ({ default: m.AdminPortalPage })));
 
 // Loading component
@@ -223,6 +224,11 @@ function App() {
                 <RouteEditorWrapper />
               </ProtectedRoute>
             } />
+            <Route path="/routes/:id/preview" element={
+              <ProtectedRoute>
+                <RoutePreviewWrapper />
+              </ProtectedRoute>
+            } />
             <Route path="/routes/:id/navigate" element={
               <ProtectedRoute>
                 <NavigationViewWrapper />
@@ -316,6 +322,16 @@ function NavigationViewWrapper() {
 }
 
 // Wrapper for Route Detail page
+function RoutePreviewWrapper() {
+  const { id = '' } = useParams<{ id: string }>();
+
+  return (
+    <ErrorBoundary label="Route preview">
+      <RoutePreviewPage routeId={id} key={id} />
+    </ErrorBoundary>
+  );
+}
+
 function RouteDetailWrapper() {
   const { id = '' } = useParams<{ id: string }>();
 
