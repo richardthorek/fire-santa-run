@@ -186,20 +186,63 @@ export interface DirectionsResult {
 }
 
 /**
- * Get optimized route with turn-by-turn navigation from Mapbox Directions API
+ * Mapbox Directions accepts at most 25 coordinates per request for the
+ * driving, driving-traffic, walking and cycling profiles.
  */
-export async function getDirections(
+export const DIRECTIONS_MAX_COORDINATES = 25;
+
+/** How many batch requests of one long route may be in flight at once. */
+export const DIRECTIONS_MAX_CONCURRENT = 3;
+
+type DirectionsRoute = DirectionsResponse['routes'][number];
+
+/**
+ * Split a coordinate list into batches of at most `maxPerBatch` points.
+ * Consecutive batches share one point (the last of batch k is the first of
+ * batch k+1) so the joined path is continuous. Returns [start, end] index
+ * ranges (end inclusive). 26 points -> [0,24], [24,25].
+ */
+export function splitIntoBatches(
+  count: number,
+  maxPerBatch: number = DIRECTIONS_MAX_COORDINATES,
+): [number, number][] {
+  if (maxPerBatch < 2) throw new Error('maxPerBatch must be at least 2');
+  const ranges: [number, number][] = [];
+  let start = 0;
+  while (start < count - 1) {
+    const end = Math.min(start + maxPerBatch - 1, count - 1);
+    ranges.push([start, end]);
+    start = end;
+  }
+  return ranges;
+}
+
+/** Run tasks with at most `limit` in flight; stops starting new ones after a failure. */
+async function runWithConcurrency<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
+  const results = new Array<T>(tasks.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < tasks.length) {
+      const index = next++;
+      try {
+        results[index] = await tasks[index]();
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return results;
+}
+
+/** One Directions request (at most DIRECTIONS_MAX_COORDINATES points). */
+async function fetchDirectionsRoute(
   coordinates: [number, number][],
-  options: DirectionsOptions = {},
-): Promise<DirectionsResult> {
-  if (!MAPBOX_TOKEN) {
-    throw new Error('Mapbox token not configured');
-  }
-
-  if (coordinates.length < 2) {
-    throw new Error('At least 2 waypoints required');
-  }
-
+  bearings: (number | null)[] | undefined,
+  timeoutMs: number,
+): Promise<DirectionsRoute> {
   // Format coordinates for Directions API
   const coords = coordinates.map(c => c.join(',')).join(';');
 
@@ -211,17 +254,13 @@ export async function getDirections(
     language: 'en',
   });
 
-  if (options.bearings && options.bearings.some(b => b !== null)) {
-    if (options.bearings.length !== coordinates.length) {
-      throw new Error('bearings must have one entry per coordinate');
-    }
-    params.append('bearings', formatBearingsParam(options.bearings));
+  if (bearings && bearings.some(b => b !== null)) {
+    params.append('bearings', formatBearingsParam(bearings));
   }
 
   // Abort a request that hangs (weak signal in the cab), so the caller sees a
   // failure it can retry instead of waiting forever. Covers the body too.
   const controller = new AbortController();
-  const timeoutMs = options.timeoutMs ?? DIRECTIONS_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let data: DirectionsResponse;
   try {
@@ -246,8 +285,64 @@ export async function getDirections(
     throw new Error('No route found');
   }
 
-  const route = data.routes[0];
-  
+  return data.routes[0];
+}
+
+/** Join consecutive batch routes into one, dropping each duplicated joint point. */
+function mergeRoutes(routes: DirectionsRoute[]): DirectionsRoute {
+  const coordinates: GeoJSON.LineString['coordinates'] = [];
+  routes.forEach((r, i) => {
+    coordinates.push(...(i === 0 ? r.geometry.coordinates : r.geometry.coordinates.slice(1)));
+  });
+  return {
+    geometry: { ...routes[0].geometry, coordinates },
+    distance: routes.reduce((sum, r) => sum + r.distance, 0),
+    duration: routes.reduce((sum, r) => sum + r.duration, 0),
+    legs: routes.flatMap(r => r.legs),
+  };
+}
+
+/**
+ * Get optimized route with turn-by-turn navigation from Mapbox Directions API.
+ * Routes over DIRECTIONS_MAX_COORDINATES points are fetched in overlapping
+ * batches (at most DIRECTIONS_MAX_CONCURRENT at once) and merged.
+ */
+export async function getDirections(
+  coordinates: [number, number][],
+  options: DirectionsOptions = {},
+): Promise<DirectionsResult> {
+  if (!MAPBOX_TOKEN) {
+    throw new Error('Mapbox token not configured');
+  }
+
+  if (coordinates.length < 2) {
+    throw new Error('At least 2 waypoints required');
+  }
+
+  const bearings = options.bearings && options.bearings.some(b => b !== null)
+    ? options.bearings
+    : undefined;
+  if (bearings && bearings.length !== coordinates.length) {
+    throw new Error('bearings must have one entry per coordinate');
+  }
+
+  const timeoutMs = options.timeoutMs ?? DIRECTIONS_TIMEOUT_MS;
+
+  let route: DirectionsRoute;
+  if (coordinates.length <= DIRECTIONS_MAX_COORDINATES) {
+    route = await fetchDirectionsRoute(coordinates, bearings, timeoutMs);
+  } else {
+    const tasks = splitIntoBatches(coordinates.length).map(([start, end]) => () =>
+      fetchDirectionsRoute(
+        coordinates.slice(start, end + 1),
+        bearings?.slice(start, end + 1).map(b => b ?? null),
+        timeoutMs,
+      ),
+    );
+    route = mergeRoutes(await runWithConcurrency(tasks, DIRECTIONS_MAX_CONCURRENT));
+  }
+
+
   // Convert Mapbox steps to our NavigationStep format
   const steps: NavigationStep[] = [];
   route.legs.forEach(leg => {
