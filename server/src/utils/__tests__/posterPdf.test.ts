@@ -73,6 +73,13 @@ describe('buildPosterPdf', () => {
     expect(pageCount(pdf)).toBe(1);
   });
 
+  it('keeps one page when a single address is too long for a line', async () => {
+    const base = input(40);
+    base.stops[3] = { ...base.stops[3], name: '3 King Street and the whole of the Ricketts Place cul-de-sac behind the old school hall' };
+    const pdf = await buildPosterPdf(base, await buildQrPng(base.shareUrl), 'A4');
+    expect(pageCount(pdf)).toBe(1);
+  });
+
   it('builds the poster with a theme colour and a logo', async () => {
     const logo = await buildQrPng('logo');
     const pdf = await buildPosterPdf({ ...input(40), themeColor: '#FFD400', logo }, await buildQrPng(input(40).shareUrl));
