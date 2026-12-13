@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lightPresetForHour } from '../mapbox';
+import { lightPresetForDevice, lightPresetForHour } from '../mapbox';
 
 describe('lightPresetForHour', () => {
   it.each([
@@ -14,5 +14,15 @@ describe('lightPresetForHour', () => {
     [23, 'night'],
   ])('hour %i gives %s', (hour, preset) => {
     expect(lightPresetForHour(hour)).toBe(preset);
+  });
+});
+
+describe('lightPresetForDevice', () => {
+  it('gives night on a dark device', () => {
+    expect(lightPresetForDevice(true)).toBe('night');
+  });
+
+  it('gives day on a light device', () => {
+    expect(lightPresetForDevice(false)).toBe('day');
   });
 });

@@ -126,7 +126,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     isFollowingRef,
   } = useMapView(route);
 
-  useBasemapLightPreset({ mapRef, mapLoaded, nowTick, runTimeZone });
+  useBasemapLightPreset({ mapRef, mapLoaded });
 
   // Desktop shows the details beside the map, always open. Not in archive
   // mode, where the header and sheet are hidden and the map fills the screen.

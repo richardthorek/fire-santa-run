@@ -49,3 +49,11 @@ export function lightPresetForHour(hour: number): MapLightPreset {
   if (hour >= 17 && hour < 19) return 'dusk';
   return 'night';
 }
+
+/**
+ * The basemap light preset for the device's light or dark setting: 'night'
+ * when the device prefers dark, 'day' otherwise. The live map uses this.
+ */
+export function lightPresetForDevice(prefersDark: boolean): MapLightPreset {
+  return prefersDark ? 'night' : 'day';
+}
