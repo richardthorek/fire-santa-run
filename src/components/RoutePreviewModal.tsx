@@ -1,11 +1,16 @@
 /**
  * RoutePreviewModal component
  * Displays a scrollable, print-friendly list of turn-by-turn navigation steps
- * Accessible from the Route Detail page via "Preview Instructions" button
+ * Opened from the route page's More menu ("Turn-by-turn instructions", or
+ * "Print and PDFs"). An internal document: it prints in the shared neutral
+ * print theme (src/utils/printTheme.ts), as the run plan PDF does.
  */
 
+import { ListOrdered, Printer } from 'lucide-react';
 import { ManeuverIcon } from './ManeuverIcon';
+import { Button } from './ui/Button';
 import { COLORS, Z_INDEX, FLOATING_PANEL } from '../utils/constants';
+import { PRINT_COLOURS, PRINT_LABELS } from '../utils/printTheme';
 import { formatDistance } from '../utils/mapbox';
 import type { Route, NavigationStep } from '../types';
 
@@ -24,18 +29,20 @@ function StepRow({ step, index }: { step: NavigationStep; index: number }) {
         alignItems: 'center',
         gap: '1rem',
         padding: '0.75rem 0',
-        borderBottom: `1px solid ${COLORS.neutral200}`,
+        borderBottom: `1px solid ${PRINT_COLOURS.rule}`,
       }}
     >
-      {/* Step number */}
+      {/* Step number: neutral, as in the run plan, so it never reads as a (red or green) stop marker. */}
       <div
         style={{
           flexShrink: 0,
           width: '28px',
           height: '28px',
           borderRadius: '50%',
-          background: `linear-gradient(135deg, ${COLORS.fireRed} 0%, ${COLORS.fireRedDark} 100%)`,
-          color: 'white',
+          background: PRINT_COLOURS.panel,
+          border: `1px solid ${PRINT_COLOURS.rule}`,
+          boxSizing: 'border-box',
+          color: PRINT_COLOURS.muted,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -56,7 +63,7 @@ function StepRow({ step, index }: { step: NavigationStep; index: number }) {
       </div>
 
       {/* Instruction */}
-      <div style={{ flex: 1, fontSize: '0.9rem', color: COLORS.neutral900 }}>
+      <div style={{ flex: 1, fontSize: '0.9rem', color: PRINT_COLOURS.ink }}>
         {step.instruction}
       </div>
 
@@ -66,7 +73,7 @@ function StepRow({ step, index }: { step: NavigationStep; index: number }) {
           flexShrink: 0,
           fontSize: '0.85rem',
           fontWeight: 600,
-          color: COLORS.neutral700,
+          color: PRINT_COLOURS.muted,
           minWidth: '50px',
           textAlign: 'right',
         }}
@@ -187,7 +194,7 @@ export function RoutePreviewModal({ route, isOpen, onClose }: RoutePreviewModalP
               gap: '0.75rem',
             }}
           >
-            <div style={{ fontSize: '1.5rem' }}>🗺️</div>
+            <ListOrdered size={24} aria-hidden="true" color={PRINT_COLOURS.ink} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <h2
                 style={{
@@ -207,27 +214,10 @@ export function RoutePreviewModal({ route, isOpen, onClose }: RoutePreviewModalP
               </p>
             </div>
 
-            {/* Print button */}
-            <button
-              onClick={handlePrint}
-              title="Print instructions"
-              style={{
-                padding: '0.5rem 1rem',
-                background: `linear-gradient(135deg, ${COLORS.neutral700} 0%, ${COLORS.neutral800} 100%)`,
-                color: 'white',
-                border: 'none',
-                borderRadius: FLOATING_PANEL.borderRadius.button,
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                flexShrink: 0,
-              }}
-            >
-              🖨️ Print
-            </button>
+            {/* Print: the shared label and icon for a browser print. */}
+            <Button variant="secondary" size="sm" icon={<Printer size={16} />} onClick={handlePrint} style={{ flexShrink: 0 }}>
+              {PRINT_LABELS.print}<span className="sr-only"> turn-by-turn instructions</span>
+            </Button>
 
             {/* Close button */}
             <button
@@ -260,8 +250,9 @@ export function RoutePreviewModal({ route, isOpen, onClose }: RoutePreviewModalP
             style={{ display: 'none' }}
             className="preview-print-only"
           >
-            <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.2rem' }}>{route.name}</h2>
-            <p style={{ margin: 0, fontSize: '0.875rem', color: COLORS.neutral700 }}>
+            {/* The run plan's title block: the name in the brand red, the summary muted beneath a brand rule. */}
+            <h2 style={{ margin: '0 0 0.25rem 0', fontSize: '1.2rem', color: PRINT_COLOURS.brandText }}>{route.name}</h2>
+            <p style={{ margin: 0, paddingBottom: '0.5rem', borderBottom: `2px solid ${PRINT_COLOURS.brandText}`, fontSize: '0.875rem', color: PRINT_COLOURS.muted }}>
               Turn-by-Turn Instructions · {steps.length} step{steps.length !== 1 ? 's' : ''} · {formatDistance(totalDistance)}
             </p>
           </div>

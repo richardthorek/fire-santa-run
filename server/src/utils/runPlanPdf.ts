@@ -21,9 +21,12 @@
 import PDFDocument from 'pdfkit';
 import type { PlanStep, RunPlanInput } from './runPlan.js';
 import { drawRouteMap, type RouteMapImage } from './routeMapDrawing.js';
-import { drawSantaHat } from './posterPdf.js';
+import {
+  MAP_MISSING_TITLE, PRINT_COLOURS, PRINT_FONTS, PRINT_SIZES_A3, drawMapFrame, drawStopMarker, paperScale, stopMarkerFill,
+  type PaperSize,
+} from './printTheme.js';
 
-export type RunPlanPaper = 'A3' | 'A4';
+export type RunPlanPaper = PaperSize;
 
 /** One placed block, recorded when a trace is asked for (tests and print checks). */
 export interface RunPlanTraceItem {
@@ -61,27 +64,25 @@ export interface RunPlanPdfOptions {
   trace?: RunPlanTrace;
 }
 
-const INK = '#000000';
-const MUTED = '#3D4451';
-const RULE = '#9AA1AD';
-const RED = '#B01620';
-const STOP_FILL = '#FCE4E4';
-const GREEN = '#1E7A4C';
-const START_FILL = '#E3F2EA';
-const PIN_RED = '#D8232A';
-const PIN_GREEN = '#1E9E62';
-const PALE_RED = '#FDF1F1';
-/** The route line colour, as on the email map. */
-const ROUTE_VIOLET = '#7C3AED';
-/** Map pin height and turn-arrow length at A3, in points. The arrow is 15.6 pt on A4. */
-export const MAP_PIN_A3 = 20;
-export const MAP_ARROW_A3 = 22;
+// The shared print theme (printTheme.ts), in its neutral internal form: ink,
+// slate and the brand red, with no festive decoration.
+const { ink: INK, muted: MUTED, ruleStrong: RULE } = PRINT_COLOURS;
+const RED = PRINT_COLOURS.brandText;
+const STOP_FILL = PRINT_COLOURS.brandTint;
+const GREEN = PRINT_COLOURS.start;
+const START_FILL = PRINT_COLOURS.startTint;
+/** The internal documents' accent: stop markers and the map frame. */
+const ACCENT = PRINT_COLOURS.brand;
+const { regular: FONT_REGULAR, bold: FONT_BOLD, italic: FONT_ITALIC } = PRINT_FONTS;
+/** Stop-marker diameter and turn-arrow length at A3, in points, as on the poster. The arrow is 15.6 pt on A4. */
+export const MAP_PIN_A3 = PRINT_SIZES_A3.mapMarker;
+export const MAP_ARROW_A3 = PRINT_SIZES_A3.mapArrow;
 
 /** Sizes at A3, in points. Every one is multiplied by the paper scale. */
 export const RUN_PLAN_A3_SIZES = {
   margin: 30,
   footerHeight: 26,
-  footerFont: 9.5,
+  footerFont: PRINT_SIZES_A3.footerFont,
   titleFont: 30,
   subtitleFont: 15,
   statsFont: 13,
@@ -265,7 +266,7 @@ export function buildPlanRows(input: Pick<RunPlanInput, 'stops' | 'steps'>): Pla
 
 export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | null, options: RunPlanPdfOptions = {}): Promise<Buffer> {
   const paper: RunPlanPaper = options.size === 'A4' ? 'A4' : 'A3';
-  const k = paper === 'A4' ? Math.SQRT1_2 : 1;
+  const k = paperScale(paper);
   const S = Object.fromEntries(Object.entries(RUN_PLAN_A3_SIZES).map(([key, value]) => [key, value * k])) as typeof RUN_PLAN_A3_SIZES;
 
   // Margins of 0 so PDFKit never starts a page on its own; every block is placed here.
@@ -298,12 +299,12 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
 
   // ---- Page 1: title strip and map ----
   let y = top;
-  doc.fillColor(RED).font('Helvetica-Bold').fontSize(S.titleFont)
+  doc.fillColor(RED).font(FONT_BOLD).fontSize(S.titleFont)
     .text(input.name, left, y, { width: usable, height: S.titleFont * 1.25, ellipsis: true, lineBreak: false });
   y += S.titleFont * 1.2;
   const zone = input.timeZoneLabel ? ` ${input.timeZoneLabel}` : '';
   const subtitle = [input.brigadeName, input.date, `Start ${input.startTime}${zone}`].filter(Boolean).join('  ·  ');
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(S.subtitleFont)
+  doc.fillColor(INK).font(FONT_BOLD).fontSize(S.subtitleFont)
     .text(subtitle, left, y, { width: usable, height: S.subtitleFont * 1.3, ellipsis: true, lineBreak: false });
   y += S.subtitleFont * 1.35;
   const stats = [
@@ -312,7 +313,7 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
     formatDuration(input.durationSeconds) ? `about ${formatDuration(input.durationSeconds)}` : null,
     `${input.steps.length} turn-by-turn steps`,
   ].filter(Boolean).join('  ·  ');
-  doc.fillColor(MUTED).font('Helvetica').fontSize(S.statsFont)
+  doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.statsFont)
     .text(stats, left, y, { width: usable, height: S.statsFont * 1.3, ellipsis: true, lineBreak: false });
   y += S.statsFont * 1.45;
   doc.lineWidth(2 * k).strokeColor(RED).moveTo(left, y).lineTo(left + usable, y).stroke();
@@ -365,7 +366,7 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
         arrowLine([from, to], x, yTop, s, INK);
         if (icon.exit) {
           const f = s * 0.3;
-          doc.fillColor(INK).font('Helvetica-Bold').fontSize(f)
+          doc.fillColor(INK).font(FONT_BOLD).fontSize(f)
             .text(String(icon.exit), cx - r, cy - f * 0.36, { width: r * 2, align: 'center', lineBreak: false });
         }
         break;
@@ -397,26 +398,13 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
         arrowLine([rot([0.5, 0.94]), rot([0.5, 0.06])], x, yTop, s, INK);
         if (icon.bearing !== undefined) {
           const f = s * 0.26;
-          doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(f).text('N', x - f * 0.2, yTop - f * 0.1, { lineBreak: false });
+          doc.fillColor(MUTED).font(FONT_BOLD).fontSize(f).text('N', x - f * 0.2, yTop - f * 0.1, { lineBreak: false });
         }
         break;
       }
       default:
         arrowLine(TURN_PATHS[icon.kind], x, yTop, s, INK);
     }
-  };
-
-  /** A map pin with the stop number in it, like the pins on the map. */
-  const drawPin = (n: number, x: number, yTop: number, s: number, fill: string) => {
-    const r = s * 0.42;
-    const cx = x + s / 2;
-    const cy = yTop + r;
-    doc.save().polygon([cx - r * 0.62, cy + r * 0.72], [cx + r * 0.62, cy + r * 0.72], [cx, yTop + s * 1.12]).fillColor(fill).fill().restore();
-    doc.save().circle(cx, cy, r).fillColor(fill).fill().restore();
-    const label = String(n);
-    const f = (label.length > 2 ? 0.36 : 0.46) * s;
-    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(f)
-      .text(label, cx - r, cy - f * 0.36, { width: r * 2, align: 'center', lineBreak: false });
   };
 
   // ---- Page 1: the map, with the route, turn arrows and stop pins drawn over it ----
@@ -430,13 +418,17 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
         geometry: input.geometry?.coordinates ?? [],
         steps: input.steps,
         pins: input.stops.map((stop, i) => ({ number: i + 1, lngLat: stop.coordinates })),
-        lineColour: ROUTE_VIOLET,
-        lineWidth: 4 * k,
+        lineColour: PRINT_COLOURS.routeLine,
+        lineWidth: PRINT_SIZES_A3.mapLine * k,
         arrowSize: MAP_ARROW_A3 * k,
         arrowColour: INK,
-        pinFootprint: ([px, py]) => ({ cx: px, cy: py - pinSize * 0.62, r: pinSize * 0.6 }),
-        drawPin: (pin, [px, py]) => drawPin(pin.number, px - pinSize / 2, py - pinSize * 1.12, pinSize, pin.number === 1 ? PIN_GREEN : PIN_RED),
+        // The same numbered marker as the poster, centred on the stop.
+        pinFootprint: ([cx, cy]) => ({ cx, cy, r: pinSize / 2 + 1.5 * k }),
+        drawPin: (pin, [cx, cy]) => drawStopMarker(doc, {
+          label: String(pin.number), cx, cy, d: pinSize, fill: stopMarkerFill(pin.number - 1, ACCENT), ring: 1.5 * k,
+        }),
       });
+      drawMapFrame(doc, drawn.placed, ACCENT, k);
       mapDrawn = true;
       record({ kind: 'map', ...drawn.placed });
       for (const a of drawn.arrows) {
@@ -454,16 +446,14 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
     }
   }
   if (!mapDrawn) {
-    // Styled as the poster's boxes: a rounded frame in the accent, a faint tint, the drawn hat.
-    const inset = 1.5 * k;
-    doc.roundedRect(mapBox.x + inset, mapBox.y + inset, mapBox.width - inset * 2, mapBox.height - inset * 2, 16 * k)
-      .lineWidth(3 * k).fillAndStroke(PALE_RED, RED);
+    // Neutral, as an internal document: the map frame round a plain panel, no festive decoration.
+    const inset = (PRINT_SIZES_A3.mapFrame / 2) * k;
+    doc.rect(mapBox.x + inset, mapBox.y + inset, mapBox.width - inset * 2, mapBox.height - inset * 2)
+      .lineWidth(PRINT_SIZES_A3.mapFrame * k).fillAndStroke(PRINT_COLOURS.panel, RULE);
     const mid = mapBox.y + mapBox.height / 2;
-    const hatH = 56 * k;
-    drawSantaHat(doc, mapBox.x + mapBox.width / 2, mid - 60 * k - hatH, hatH);
-    doc.fillColor(RED).font('Helvetica-Bold').fontSize(30 * k)
-      .text('Map not available', mapBox.x, mid - 44 * k, { width: mapBox.width, align: 'center', lineBreak: false });
-    doc.fillColor(MUTED).font('Helvetica').fontSize(14 * k)
+    doc.fillColor(INK).font(FONT_BOLD).fontSize(30 * k)
+      .text(MAP_MISSING_TITLE, mapBox.x, mid - 44 * k, { width: mapBox.width, align: 'center', lineBreak: false });
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(14 * k)
       .text('The route map could not be drawn for this plan. The stops and turn-by-turn directions on the next pages are complete.',
         mapBox.x + 80 * k, mid + 2 * k, { width: mapBox.width - 160 * k, align: 'center' });
     record({ kind: 'map-placeholder', ...mapBox });
@@ -483,19 +473,19 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
 
   const measure = (row: PlanRow): Measured => {
     if (row.kind === 'step') {
-      doc.font('Helvetica-Bold').fontSize(S.instructionFont);
+      doc.font(FONT_BOLD).fontSize(S.instructionFont);
       const instrH = doc.heightOfString(emphasiseInstruction(instructions[row.step]), { width: stepTextW });
       const distH = formatDistance(input.steps[row.step].distance) ? S.distanceFont * 1.25 : 0;
       const height = Math.max(pad + instrH + 1 * k + distH + pad, S.iconSize + pad * 2);
       return { row, height, parts: { instrH } };
     }
     const stop = input.stops[row.stop];
-    doc.font('Helvetica-Bold').fontSize(S.stopTitleFont);
+    doc.font(FONT_BOLD).fontSize(S.stopTitleFont);
     const titleH = doc.heightOfString(stopTitle(row.stop, stop.name), { width: stopTextW });
-    doc.font('Helvetica').fontSize(S.stopDetailFont);
+    doc.font(FONT_REGULAR).fontSize(S.stopDetailFont);
     const detail = stopDetail(row);
     const detailH = detail ? doc.heightOfString(detail, { width: colW - textX - pad }) + 2 * k : 0;
-    doc.font('Helvetica-Oblique').fontSize(S.stopDetailFont);
+    doc.font(FONT_ITALIC).fontSize(S.stopDetailFont);
     const note = stop.notes?.trim();
     const noteH = note ? doc.heightOfString(`Note: ${note}`, { width: colW - textX - pad }) + 2 * k : 0;
     const lines = note ? 1 : 2;
@@ -520,14 +510,14 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
       const step = input.steps[row.step];
       const icon = maneuverIcon(step);
       drawIcon(icon, x + (S.iconColumn - S.iconSize) / 2, yTop + pad, S.iconSize);
-      doc.fillColor(INK).font('Helvetica-Bold').fontSize(S.instructionFont)
+      doc.fillColor(INK).font(FONT_BOLD).fontSize(S.instructionFont)
         .text(emphasiseInstruction(instructions[row.step]), x + textX, yTop + pad, { width: stepTextW });
       const dist = formatDistance(step.distance);
       if (dist) {
-        doc.fillColor(MUTED).font('Helvetica').fontSize(S.distanceFont)
+        doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.distanceFont)
           .text(`then ${dist}`, x + textX, yTop + pad + m.parts.instrH + 1 * k, { width: stepTextW, lineBreak: false });
       }
-      doc.fillColor(MUTED).font('Helvetica').fontSize(S.stepNumberFont)
+      doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.stepNumberFont)
         .text(String(row.step + 1), x + colW - S.stepNumberWidth, yTop + pad + 2 * k, { width: S.stepNumberWidth - 2 * k, align: 'right', lineBreak: false });
       doc.lineWidth(0.6 * k).strokeColor(RULE).moveTo(x, yTop + height).lineTo(x + colW, yTop + height).stroke();
       record({ kind: 'step', index: row.step, icon: icon.kind, x, y: yTop, width: colW, height });
@@ -537,21 +527,25 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
     const start = row.stop === 0;
     doc.rect(x, yTop, colW, height).fillColor(start ? START_FILL : STOP_FILL).fill();
     doc.rect(x, yTop, S.stopBar, height).fillColor(start ? GREEN : RED).fill();
-    drawPin(row.stop + 1, x + (S.iconColumn - S.iconSize) / 2 + S.stopBar / 2, yTop + pad, S.iconSize, start ? PIN_GREEN : PIN_RED);
+    const markerD = S.iconSize * 0.84;
+    drawStopMarker(doc, {
+      label: String(row.stop + 1), cx: x + S.iconColumn / 2 + S.stopBar / 2, cy: yTop + pad + markerD / 2, d: markerD,
+      fill: stopMarkerFill(row.stop, ACCENT),
+    });
     let ty = yTop + pad;
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(S.stopTitleFont)
+    doc.fillColor(INK).font(FONT_BOLD).fontSize(S.stopTitleFont)
       .text(stopTitle(row.stop, stop.name), x + textX, ty, { width: stopTextW });
-    doc.fillColor(start ? GREEN : RED).font('Helvetica-Bold').fontSize(S.stopTimeFont)
+    doc.fillColor(start ? GREEN : RED).font(FONT_BOLD).fontSize(S.stopTimeFont)
       .text(stop.plannedTime ?? '—', x + colW - S.stopTimeWidth - pad, ty, { width: S.stopTimeWidth, align: 'right', lineBreak: false });
     ty += m.parts.titleH + 2 * k;
     const detail = stopDetail(row);
     if (detail) {
-      doc.fillColor(MUTED).font('Helvetica').fontSize(S.stopDetailFont).text(detail, x + textX, ty, { width: colW - textX - pad });
+      doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.stopDetailFont).text(detail, x + textX, ty, { width: colW - textX - pad });
       ty += m.parts.detailH;
     }
     const note = stop.notes?.trim();
     if (note) {
-      doc.fillColor(INK).font('Helvetica-Oblique').fontSize(S.stopDetailFont).text(`Note: ${note}`, x + textX, ty, { width: colW - textX - pad });
+      doc.fillColor(INK).font(FONT_ITALIC).fontSize(S.stopDetailFont).text(`Note: ${note}`, x + textX, ty, { width: colW - textX - pad });
       ty += m.parts.noteH;
     }
     // Ruled lines to write on.
@@ -559,7 +553,7 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
     for (let ly = ty + S.writingLine; ly <= yTop + height - pad * 0.6 + 0.01; ly += S.writingLine) {
       doc.moveTo(x + textX, ly).lineTo(x + colW - pad, ly).stroke();
     }
-    doc.fillColor(MUTED).font('Helvetica').fontSize(S.stepNumberFont)
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.stepNumberFont)
       .text('Notes', x + S.stopBar + 2 * k, ty + S.writingLine - S.stepNumberFont * 1.05, { width: textX - S.stopBar - 4 * k, align: 'center', lineBreak: false });
     record({ kind: 'stop', index: row.stop, x, y: yTop, width: colW, height });
     if (row.step !== undefined) record({ kind: 'step', index: row.step, icon: 'arrive', x, y: yTop, width: colW, height });
@@ -568,9 +562,9 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
   const stepsNote = 'Read down each column. Shaded rows are the stops: write on the lines. "then 350 m" is how far to the next instruction.';
   const sectionHeading = (title: string) => {
     const headingTop = y;
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(S.sectionFont).text(title, left, y, { width: usable, lineBreak: false });
+    doc.fillColor(INK).font(FONT_BOLD).fontSize(S.sectionFont).text(title, left, y, { width: usable, lineBreak: false });
     y += S.sectionFont * 1.2;
-    doc.fillColor(MUTED).font('Helvetica').fontSize(S.sectionNoteFont).text(stepsNote, left, y, { width: usable, lineBreak: false });
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.sectionNoteFont).text(stepsNote, left, y, { width: usable, lineBreak: false });
     y += S.sectionNoteFont * 1.7;
     record({ kind: 'steps-heading', x: left, y: headingTop, width: usable, height: y - headingTop });
   };
@@ -579,9 +573,9 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
   y = top;
   sectionHeading('Turn by turn');
   if (input.steps.length === 0) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(S.instructionFont)
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(S.instructionFont)
       .text('No turn-by-turn directions are saved for this run. Optimise the route in the app to create them.', left, y, { width: usable });
-    doc.font('Helvetica').fontSize(S.instructionFont);
+    doc.font(FONT_REGULAR).fontSize(S.instructionFont);
     y += doc.heightOfString('No turn-by-turn directions are saved for this run. Optimise the route in the app to create them.', { width: usable }) + 10 * k;
   }
   let col = 0;
@@ -615,12 +609,12 @@ export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | 
     doc.switchToPage(range.start + i);
     page = i;
     const fy = pageH - S.margin - S.footerFont;
-    doc.lineWidth(0.5 * k).strokeColor(RULE).moveTo(left, fy - 6 * k).lineTo(left + usable, fy - 6 * k).stroke();
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(S.footerFont)
+    doc.lineWidth(0.8 * k).strokeColor(PRINT_COLOURS.rule).moveTo(left, fy - 6 * k).lineTo(left + usable, fy - 6 * k).stroke();
+    doc.fillColor(MUTED).font(FONT_BOLD).fontSize(S.footerFont)
       .text(input.name, left, fy, { width: usable * 0.38, height: S.footerFont * 1.3, ellipsis: true, lineBreak: false });
-    doc.font('Helvetica')
+    doc.font(FONT_REGULAR)
       .text(`Generated by Fire Santa Run on ${generated}`, left + usable * 0.3, fy, { width: usable * 0.4, align: 'center', lineBreak: false });
-    doc.font('Helvetica-Bold')
+    doc.font(FONT_BOLD)
       .text(`${i + 1} / ${total}`, left + usable * 0.75, fy, { width: usable * 0.25, align: 'right', lineBreak: false });
     record({ kind: 'footer', x: left, y: fy - 6 * k, width: usable, height: S.footerFont * 1.3 + 6 * k });
   }

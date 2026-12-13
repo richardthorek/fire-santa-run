@@ -1,12 +1,12 @@
 import { useEffect, useId, useReducer, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, Circle, Download, Mail, QrCode } from 'lucide-react';
+import { Check, ChevronDown, Circle, Mail, QrCode } from 'lucide-react';
 import type { Route } from '../types';
 import { getRunReadiness, formatRouteDateTime } from '../utils/routeHelpers';
 import { formatCountdownCompact, getCountdownTime } from '../utils/countdown';
 import { routeTimeZone } from '../utils/timeZone';
 import { getApiAuthHeaders } from '../auth/apiToken';
-import { downloadRunPlanPdf } from '../utils/runPlanDownload';
+import { PdfDownloadButtons } from './PdfDownloadButtons';
 import './NextRunStrip.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -127,18 +127,15 @@ export function NextRunStrip({ route, onShare }: NextRunStripProps) {
           >
             <Mail size={18} aria-hidden="true" /> {busy ? 'Sending…' : 'Email me the plan'}
           </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn--ghost ui-btn--sm upnext__more-btn"
-            disabled={busy}
-            onClick={async () => {
-              setPlanEmail({ status: 'sending' });
-              const result = await downloadRunPlanPdf(route);
-              setPlanEmail({ status: result.ok ? 'sent' : 'error', message: result.message });
-            }}
-          >
-            <Download size={18} aria-hidden="true" /> Download PDF
-          </button>
+          <PdfDownloadButtons
+            kind="run-plan"
+            route={route}
+            size="sm"
+            variant="ghost"
+            buttonClassName="upnext__more-btn"
+            alertOnError={false}
+            onDone={result => setPlanEmail({ status: result.ok ? 'sent' : 'error', message: result.message })}
+          />
         </div>
 
         <details className="upnext__send">

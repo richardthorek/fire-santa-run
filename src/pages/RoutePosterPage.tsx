@@ -6,39 +6,18 @@
  * branding) in one click from the share flow. Uses the public route lookup so
  * the poster keeps working for anyone with the link — no login required.
  *
- * Print styling targets A4 portrait; the toolbar hides itself when printing.
+ * The sheet here is an A4 preview for the browser's own print (A4 portrait;
+ * the toolbar hides itself). The toolbar's shared PdfDownloadButtons give the
+ * server-built poster PDF, A3 by default or A4, as on every other PDF control.
  */
 
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { storageAdapter } from '../storage';
-import { getApiAuthHeaders } from '../auth/apiToken';
-import { useDialog } from '../components/ui/dialogContext';
+import { PdfDownloadButtons } from '../components/PdfDownloadButtons';
+import { stopMarkerFill } from '../utils/printTheme';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
-
-/** Downloads the poster as a server-built A4 PDF, with the sign-in header. */
-async function downloadPosterPdf(routeId: string, brigadeId: string, routeName: string): Promise<string | null> {
-  try {
-    const response = await fetch(
-      `${API_BASE_URL}/routes/${encodeURIComponent(routeId)}/poster.pdf?brigadeId=${encodeURIComponent(brigadeId)}`,
-      { headers: await getApiAuthHeaders() },
-    );
-    if (!response.ok) return 'The poster PDF could not be made. Sign in as the brigade and try again.';
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${routeName || 'poster'}-poster.pdf`.replace(/[^A-Za-z0-9 ._-]+/g, '');
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    return null;
-  } catch {
-    return 'The poster PDF could not be made. Check your connection and try again.';
-  }
-}
 // Direct import: the components barrel drags mapbox-gl into this page's chunk.
 import { SEO } from '../components/SEO';
 import { safeImageSrc } from '../utils/publicBrigade';
@@ -55,7 +34,6 @@ export function RoutePosterPage() {
   const [route, setRoute] = useState<Route | null>(null);
   const [brigade, setBrigade] = useState<Brigade | null>(null);
   const [loading, setLoading] = useState(true);
-  const dialog = useDialog();
 
   useEffect(() => {
     let cancelled = false;
@@ -130,26 +108,7 @@ export function RoutePosterPage() {
         <Link to="/dashboard" style={{ color: 'var(--fire-red)', fontWeight: 600, textDecoration: 'none' }}>
           ← Dashboard
         </Link>
-        <button
-          type="button"
-          onClick={async () => {
-            const problem = await downloadPosterPdf(route.id, route.brigadeId, route.name);
-            if (problem) await dialog.alert(problem);
-          }}
-          style={{
-            padding: '0.7rem 1.5rem',
-            background: 'var(--santa-red)',
-            color: 'white',
-            border: 'none',
-            borderRadius: '10px',
-            fontWeight: 700,
-            fontSize: '1rem',
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(211, 47, 47, 0.3)',
-          }}
-        >
-          🖨️ Download poster PDF
-        </button>
+        <PdfDownloadButtons kind="poster" route={route} />
       </div>
 
       {/* The A4 poster */}
@@ -230,9 +189,20 @@ export function RoutePosterPage() {
               Planned stops ({eventZone.split('/').pop()?.replace(/_/g, ' ')} time)
             </p>
             <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5mm 8mm', fontSize: '4.2mm', color: 'var(--neutral-900)' }}>
-              {stopTimes.map(stop => (
+              {stopTimes.map((stop, index) => (
                 <li key={stop.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '3mm', borderBottom: '0.3mm solid var(--neutral-200)', paddingBottom: '1mm', minWidth: 0 }}>
-                  <span style={{ overflowWrap: 'anywhere', textAlign: 'left' }}>{stop.name}</span>
+                  {/* The same numbered marker as the PDFs: route order, the start is 1 and green. */}
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      flexShrink: 0, minWidth: '5.5mm', height: '5.5mm', padding: '0 1mm', borderRadius: '999px', boxSizing: 'border-box',
+                      background: stopMarkerFill(index, accentText), color: 'white', fontWeight: 700, fontSize: '3.1mm',
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {index + 1}
+                  </span>
+                  <span style={{ overflowWrap: 'anywhere', textAlign: 'left', flex: 1 }}>{stop.name}</span>
                   <span style={{ fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{stop.time}</span>
                 </li>
               ))}

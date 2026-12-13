@@ -4,6 +4,7 @@
  * Pure builders only; sending lives in emailSender.ts.
  */
 import { fitMapView, type MapView } from './mapProjection.js';
+import { MAP_STYLE, PRINT_COLOURS, STATIC_MAP_PADDING } from './printTheme.js';
 
 /** Encoded-polyline precision Mapbox's Static Images API expects. */
 const POLYLINE_PRECISION = 1e5;
@@ -28,7 +29,9 @@ export const MAX_MAP_STOPS = 60;
 export const MAP_IMAGE_SIZE = { width: 980, height: 1280 } as const;
 
 /** Padding (logical px) between the outermost pin or path point and the map edge. */
-const MAP_PADDING = 48;
+const MAP_PADDING = STATIC_MAP_PADDING;
+/** Static Images colours are hex without the #. */
+const hexOf = (colour: string) => colour.replace('#', '');
 
 export interface PlanStop {
   name: string;
@@ -194,7 +197,8 @@ export function buildStaticMapRequests(input: RunPlanInput, accessToken: string)
     const last = Math.min(input.stops.length, MAX_MAP_STOPS) - 1;
     return stops.flatMap((stop, index) => {
       if (endsOnly && index !== 0 && index !== last) return [];
-      const colour = index === 0 ? '1E9E62' : 'D8232A';
+      // The shared stop-marker colours: green start, brand red after.
+      const colour = hexOf(index === 0 ? PRINT_COLOURS.start : PRINT_COLOURS.brand);
       const [lng, lat] = stop.coordinates;
       return [`pin-s-${index + 1}+${colour}(${round(lng)},${round(lat)})`];
     });
@@ -202,8 +206,8 @@ export function buildStaticMapRequests(input: RunPlanInput, accessToken: string)
 
   const build = (variant: StaticMapRequest['variant'], pins: string[], budget: number): StaticMapRequest | null => {
     const urlFor = (line: [number, number][]) => {
-      const overlay = [`path-4+7C3AED-0.85(${encodeURIComponent(encodePolyline(line))})`, ...pins].join(',');
-      return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${overlay}/auto/${width}x${height}@2x?padding=${MAP_PADDING}&access_token=${encodeURIComponent(accessToken)}`;
+      const overlay = [`path-4+${hexOf(PRINT_COLOURS.routeLine)}-0.85(${encodeURIComponent(encodePolyline(line))})`, ...pins].join(',');
+      return `https://api.mapbox.com/styles/v1/${MAP_STYLE}/static/${overlay}/auto/${width}x${height}@2x?padding=${MAP_PADDING}&access_token=${encodeURIComponent(accessToken)}`;
     };
     const rawUrlLength = urlFor(raw).length;
     let best = raw;
@@ -267,7 +271,7 @@ export function buildBaseMapRequest(points: [number, number][], accessToken: str
   const view = fitMapView(points, MAP_IMAGE_SIZE, BASE_MAP_PADDING, 2);
   if (!view) return null;
   const { width, height } = MAP_IMAGE_SIZE;
-  const url = `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${view.centre[0]},${view.centre[1]},${view.zoom},0/${width}x${height}@2x?access_token=${encodeURIComponent(accessToken)}`;
+  const url = `https://api.mapbox.com/styles/v1/${MAP_STYLE}/static/${view.centre[0]},${view.centre[1]},${view.zoom},0/${width}x${height}@2x?access_token=${encodeURIComponent(accessToken)}`;
   return url.length <= MAX_STATIC_URL_LENGTH ? { url, view } : null;
 }
 

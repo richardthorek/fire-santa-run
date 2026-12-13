@@ -45,6 +45,12 @@ describe('overflowActionsFor', () => {
     expect(ids('active')).not.toContain('unpublish');
   });
 
+  it('offers every printed document from one "Print and PDFs" item, whatever the status', () => {
+    for (const status of ['draft', 'published', 'active', 'completed'] as const) {
+      expect(ids(status)).toContain('print');
+    }
+  });
+
   it('offers Reset only for an ended run', () => {
     expect(ids('completed')).toEqual(expect.arrayContaining(['reset-published', 'reset-draft']));
     expect(ids('active')).not.toContain('reset-draft');

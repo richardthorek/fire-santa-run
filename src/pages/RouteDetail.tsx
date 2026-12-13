@@ -17,6 +17,7 @@ import {
   SEO,
   LoadingSkeleton,
   ExportMenu,
+  PrintMenu,
   RouteComments
 } from '../components';
 import { OverflowMenu } from '../components/route/OverflowMenu';
@@ -82,6 +83,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
   const [route, setRoute] = useState<Route | null>(null);
   const [brigade, setBrigade] = useState<Brigade | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [printMenuOpen, setPrintMenuOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -518,6 +520,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       case 'navigate': return void handleNavigateClick();
       case 'analytics': return navigate(`/routes/${route.id}/analytics`);
       case 'export': return setExportMenuOpen(true);
+      case 'print': return setPrintMenuOpen(true);
       case 'offline': return void (isCached ? clearTileCache() : downloadTiles());
       case 'duplicate': return void handleDuplicate();
       case 'unpublish': return void handleUnpublish();
@@ -823,6 +826,15 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
           route={route}
           brigade={brigade}
           onClose={() => setExportMenuOpen(false)}
+        />
+      )}
+
+      {printMenuOpen && (
+        <PrintMenu
+          route={route}
+          canPrintTurnByTurn={canNavigate}
+          onOpenTurnByTurn={() => setPreviewModalOpen(true)}
+          onClose={() => setPrintMenuOpen(false)}
         />
       )}
 
