@@ -312,6 +312,24 @@ describe('TrackingSheet', () => {
   });
 });
 
+describe('TrackingSheet desktop side column', () => {
+  it('is always open, with no grabber or toggle, and insets the map from the right', () => {
+    render(
+      <TrackingSheet layout="side" open={false} onToggle={vi.fn()} status={<span>status</span>} stopsSummary="Stops" actions={<button type="button">Act</button>}>
+        <p>Stop list</p>
+      </TrackingSheet>,
+    );
+    const panel = screen.getByRole('region', { name: 'Santa run status' });
+    expect(panel.getAttribute('data-map-inset')).toBe('right');
+    expect(screen.queryByRole('button', { name: /santa’s route|show stops|hide stops/i })).toBeNull();
+    const content = document.getElementById('tracking-sheet-content')!;
+    expect(content.hidden).toBe(false);
+    expect(content.textContent).toContain('Stop list');
+    expect(content.contains(screen.getByRole('button', { name: 'Act' }))).toBe(false);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Stops');
+  });
+});
+
 describe('TrackingSheet grabber', () => {
   const sheet = (open: boolean, onToggle: () => void) => (
     <TrackingSheet open={open} onToggle={onToggle} status={<span>status</span>} stopsSummary="Stops" actions={<button type="button">Act</button>}>

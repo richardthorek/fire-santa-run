@@ -7,6 +7,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useWebPubSub, useReverseGeocode } from '../hooks';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
   useRouteData,
   useRouteStatusPolling,
@@ -54,6 +55,13 @@ function isPhoneViewport(): boolean {
     && window.matchMedia('(max-width: 640px)').matches;
 }
 
+/**
+ * Desktop: the details sit in a column on the right of the map, as on the
+ * organiser's route page (RouteDetail, also 900px). Short screens (a sideways
+ * phone, 500px tall or less) keep the bottom sheet and its landscape rules.
+ */
+const TRACKER_SIDE_PANEL_QUERY = '(min-width: 900px) and (min-height: 501px)';
+
 export interface TrackingViewProps {
   routeId: string;
   /** Simulated demo run: baked-in route + scripted Santa, no backend. */
@@ -81,6 +89,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   // status (always shown above the fold) come first; the stop list is a tap
   // away. Larger screens have room to start with it open.
   const [panelOpen, setPanelOpen] = useState(() => !isPhoneViewport());
+  const wideViewport = useMediaQuery(TRACKER_SIDE_PANEL_QUERY);
   // Shown when the truck has rerouted for an unplanned reason; cleared by the viewer.
   const [rerouteNotice, setRerouteNotice] = useState<string | null>(null);
   const displayGeometry = route?.geometry;
@@ -124,6 +133,22 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   } = useMapView(route);
 
   useBasemapLightPreset({ mapRef, mapLoaded, nowTick, runTimeZone });
+
+  // Desktop shows the details beside the map, always open. Not in archive
+  // mode, where the header and sheet are hidden and the map fills the screen.
+  const sideLayout = wideViewport && !!route && route.status !== 'completed';
+
+  // Switching between the side column and the bottom sheet (a window resized
+  // across the breakpoint) changes the map's width: size the canvas to it and,
+  // unless the viewer has taken the map, frame the route in the new space.
+  const lastSideLayoutRef = useRef(sideLayout);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (lastSideLayoutRef.current === sideLayout || !map || !mapLoaded) return;
+    lastSideLayoutRef.current = sideLayout;
+    map.resize();
+    if (isFollowingRef.current && route) frameRoute(map, route, lastLocationRef.current);
+  }, [sideLayout, mapRef, mapLoaded, isFollowingRef, lastLocationRef, route]);
 
   // Tapping the map collapses the open sheet, so the map comes back into view.
   // Mapbox's own click event ignores drags, so panning leaves the sheet alone.
@@ -374,7 +399,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     const time = stop.estimatedArrival ? formatClockTime(stop.estimatedArrival) : null;
     return [stop.name || `Stop ${index + 1}`, time ? estimatedLabel(time, true) : null].filter(Boolean).join(', ');
   };
-  const stopsSummary = panelOpen ? (
+  const stopsSummary = panelOpen || sideLayout ? (
     <>Stops <span style={{ color: 'var(--text-secondary, var(--neutral-700))' }}>· estimated times, on your clock</span></>
   ) : nextStop ? (
     <>
@@ -412,9 +437,18 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
           50% { opacity: 0.85; }
         }
       `}</style>
-      <div className="full-viewport" style={{ position: 'relative', width: '100%' }}>
-      {/* Map Container */}
-      <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
+      <div
+        className={sideLayout ? 'full-viewport tracker-layout--side' : 'full-viewport'}
+        style={{ position: 'relative', width: '100%' }}
+      >
+      {/* Map Container. On desktop it ends at the side column; the same
+          element either way, so the map is never recreated on resize. */}
+      <div
+        ref={mapContainerRef}
+        style={sideLayout
+          ? { position: 'absolute', top: 0, left: 0, bottom: 0, right: 'var(--route-side-panel-width, 380px)' }
+          : { width: '100%', height: '100%' }}
+      />
 
       {/* Post-event Thank You Overlay (archive mode) — closable so the frozen
           map is reachable, reopenable from a small floating button. */}
@@ -459,12 +493,13 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
         <TrackingRerouteNotice message={rerouteNotice} onDismiss={() => setRerouteNotice(null)} />
       )}
 
-      {/* Header and bottom sheet — hidden in archive mode */}
+      {/* Header and bottom sheet (side column on desktop) — hidden in archive mode */}
       {route.status !== 'completed' && (
         <>
           <TrackingHeader route={route} demo={demo} runTimeZone={runTimeZone} />
 
           <TrackingSheet
+            layout={sideLayout ? 'side' : 'sheet'}
             open={panelOpen}
             onToggle={() => setPanelOpen((open) => !open)}
             status={
