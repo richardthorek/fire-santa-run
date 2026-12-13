@@ -53,9 +53,16 @@ RUN npm run build
 # ---- Stage 3: runtime ----
 FROM node:22.23.4-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS runtime
 ARG COMMIT_SHA=unknown
+# The run-plan map is drawn on the server with MAPBOX_TOKEN, which is not set on
+# the Container App (not in Bicep or seed-secrets.sh), so the printed plan said
+# "Map not available". Give the server the same public pk token the SPA already
+# ships with (runPlanService falls back to it); an explicit MAPBOX_TOKEN on the
+# Container App still takes precedence.
+ARG VITE_MAPBOX_TOKEN
 ENV NODE_ENV=production \
     PORT=8080 \
-    COMMIT_SHA=${COMMIT_SHA}
+    COMMIT_SHA=${COMMIT_SHA} \
+    VITE_MAPBOX_TOKEN=${VITE_MAPBOX_TOKEN}
 WORKDIR /app
 
 # Production server dependencies only (no devDependencies, no client toolchain).

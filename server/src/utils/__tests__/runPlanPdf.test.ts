@@ -1,8 +1,12 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import zlib from 'node:zlib';
-import { buildRunPlanPdf, cleanInstruction, type RunPlanTrace } from '../runPlanPdf.js';
-import { buildStaticMapRequest, simplifyPath, MAX_STATIC_URL_LENGTH } from '../runPlan.js';
+import {
+  buildPlanRows, buildRunPlanPdf, cleanInstruction, emphasiseInstruction, maneuverIcon, shortArrival,
+  RUN_PLAN_A3_SIZES, type RunPlanTrace,
+} from '../runPlanPdf.js';
+import { buildStaticMapRequest, buildStaticMapRequests, buildStaticMapUrl, simplifyPath, MAX_STATIC_URL_LENGTH } from '../runPlan.js';
+import { fetchRunPlanMap, serverMapboxToken } from '../runPlanService.js';
 import { makeRunPlanInput } from './runPlanFixtures.js';
 
 function pageCount(pdf: Buffer): number {
@@ -97,6 +101,63 @@ describe('buildRunPlanPdf', () => {
     expect(pdfText(pdf)).toContain('Map not available');
   });
 
+  it('prints the 40-stop Bungendore run on 6 A3 pages, with no PDFKit page breaks', async () => {
+    const trace = {} as RunPlanTrace;
+    const pdf = await buildRunPlanPdf(makeRunPlanInput(40, 158, { notes: true }), PNG, { trace });
+    expect(trace.pages).toBe(6);
+    // A page PDFKit started on its own would not be in the trace.
+    expect(pageCount(pdf)).toBe(trace.pages);
+    expect(new Set(trace.items.map(i => i.page)).size).toBe(trace.pages);
+  });
+
+  it('merges the stops into the directions as highlighted rows with notes lines', async () => {
+    const trace = {} as RunPlanTrace;
+    const input = makeRunPlanInput(40, 158, { notes: true });
+    const pdf = await buildRunPlanPdf(input, PNG, { trace });
+    const text = pdfText(pdf);
+    // No separate stops table.
+    expect(text).not.toContain('Stop and address');
+    expect(trace.items.some(i => (i.kind as string) === 'stops-header')).toBe(false);
+    // Stop rows sit in the turn-by-turn columns, on the arrival step, numbered as on the map.
+    const stops = trace.items.filter(i => i.kind === 'stop');
+    const arrivals = trace.items.filter(i => i.kind === 'step' && i.icon === 'arrive');
+    expect(arrivals).toHaveLength(39);
+    for (const a of arrivals) expect(stops.some(s => s.page === a.page && s.x === a.x && s.y === a.y)).toBe(true);
+    // PDFKit writes the em dash as WinAnsi 0x97; long titles wrap onto a second line.
+    expect(text).toMatch(/START \x97 Bungendore Fire/);
+    expect(text).toMatch(/STOP 5 \x97 /);
+    expect(text).toContain(input.stops[4].name);
+    expect(text).toContain(input.stops[4].plannedTime!);
+    expect(text).toContain('Arrive on the');
+    expect(text).toContain('Notes');
+    // Big, capitalised actions, with the distance beneath.
+    expect(text).toContain('TURN RIGHT onto');
+    expect(text).toMatch(/then \d+ m/);
+  });
+
+  it('draws a direction icon for every step', async () => {
+    const trace = {} as RunPlanTrace;
+    await buildRunPlanPdf(makeRunPlanInput(40, 158), PNG, { trace });
+    const icons = trace.items.filter(i => i.kind === 'step').map(i => i.icon);
+    expect(icons).toHaveLength(158);
+    expect(icons.every(Boolean)).toBe(true);
+    for (const kind of ['left', 'right', 'straight', 'slight-left', 'sharp-right', 'uturn', 'roundabout', 'depart', 'arrive']) {
+      expect(icons).toContain(kind);
+    }
+  });
+
+  it('keeps the instruction at 11 pt or more on A4', () => {
+    expect(RUN_PLAN_A3_SIZES.instructionFont * Math.SQRT1_2).toBeGreaterThanOrEqual(11);
+    expect(RUN_PLAN_A3_SIZES.distanceFont).toBeGreaterThan(11);
+  });
+
+  it('still prints every stop when the saved steps have no arrivals', async () => {
+    const trace = {} as RunPlanTrace;
+    const input = makeRunPlanInput(12, 30, { legacySteps: true });
+    await buildRunPlanPdf(input, PNG, { trace });
+    checkLayout(trace, 12, 30);
+  });
+
   it('prints each step number once', () => {
     expect(cleanInstruction('1. 1. Turn left onto Malbon Street')).toBe('Turn left onto Malbon Street');
     expect(cleanInstruction('12) Continue  onto Kings Highway')).toBe('Continue onto Kings Highway');
@@ -104,7 +165,75 @@ describe('buildRunPlanPdf', () => {
   });
 });
 
+describe('turn-by-turn rows and icons', () => {
+  it('places each stop on its arrival step, in order', () => {
+    const input = makeRunPlanInput(40, 158);
+    const rows = buildPlanRows(input);
+    const stopRows = rows.filter(r => r.kind === 'stop');
+    expect(stopRows.map(r => r.kind === 'stop' && r.stop)).toEqual(Array.from({ length: 40 }, (_, i) => i));
+    expect(rows[0]).toEqual({ kind: 'stop', stop: 0 });
+    // Every step appears once, as a step row or as the stop it arrives at.
+    const steps = rows.flatMap(r => (r.step === undefined ? [] : [r.step]));
+    expect(steps).toEqual(Array.from({ length: 158 }, (_, i) => i));
+    for (const r of stopRows) if (r.kind === 'stop' && r.step !== undefined) expect(input.steps[r.step].type).toBe('arrive');
+  });
+
+  it('matches arrivals by location when there are more arrivals than legs', () => {
+    const stops = [0, 1, 2].map(i => ({ name: `S${i}`, coordinates: [149.43 + i * 0.01, -35.26] as [number, number] }));
+    const steps = [
+      { instruction: 'Head east on A Street', distance: 100, type: 'depart' },
+      { instruction: 'You have arrived', distance: 0, type: 'arrive', location: [149.5, -35.3] as [number, number] }, // nowhere near a stop
+      { instruction: 'Your destination is on the left', distance: 0, type: 'arrive', location: stops[1].coordinates },
+      { instruction: 'Your destination is on the right', distance: 0, type: 'arrive', location: stops[2].coordinates },
+    ];
+    const rows = buildPlanRows({ stops, steps });
+    expect(rows).toEqual([
+      { kind: 'stop', stop: 0 },
+      { kind: 'step', step: 0 },
+      { kind: 'step', step: 1 },
+      { kind: 'stop', stop: 1, step: 2 },
+      { kind: 'stop', stop: 2, step: 3 },
+    ]);
+  });
+
+  it('picks the icon from the saved maneuver, or from the words', () => {
+    expect(maneuverIcon({ instruction: 'Turn left onto Malbon Street', type: 'turn', modifier: 'left' }).kind).toBe('left');
+    expect(maneuverIcon({ instruction: 'Turn right onto Hopkins Street' }).kind).toBe('right');
+    expect(maneuverIcon({ instruction: 'Bear left onto Majara Street' }).kind).toBe('slight-left');
+    expect(maneuverIcon({ instruction: 'Continue onto Kings Highway' }).kind).toBe('straight');
+    expect(maneuverIcon({ instruction: 'Make a U-turn' }).kind).toBe('uturn');
+    expect(maneuverIcon({ instruction: 'At the roundabout, take the 3rd exit onto Tarago Road' })).toEqual({ kind: 'roundabout', exit: 3, exitTowards: 'straight' });
+    expect(maneuverIcon({ instruction: 'Enter the roundabout', type: 'roundabout', modifier: 'right' }).exitTowards).toBe('right');
+    expect(maneuverIcon({ instruction: 'Your destination is on the right', type: 'arrive', modifier: 'right' }).kind).toBe('arrive');
+    expect(maneuverIcon({ instruction: 'You have arrived at your destination' }).kind).toBe('arrive');
+    expect(maneuverIcon({ instruction: 'Head southwest on Gibraltar Street', type: 'depart' })).toEqual({ kind: 'depart', bearing: 225 });
+  });
+
+  it('capitalises the action of an instruction', () => {
+    expect(emphasiseInstruction('Turn right onto Hopkins Street')).toBe('TURN RIGHT onto Hopkins Street');
+    expect(emphasiseInstruction('At the roundabout, take the 2nd exit onto Tarago Road')).toBe('AT THE ROUNDABOUT, TAKE THE 2ND EXIT onto Tarago Road');
+    expect(emphasiseInstruction('Head north on Gibraltar Street')).toBe('HEAD NORTH on Gibraltar Street');
+    expect(emphasiseInstruction('Make a U-turn')).toBe('MAKE A U-TURN');
+    expect(shortArrival('Your destination is on the left')).toBe('Arrive on the left');
+    expect(shortArrival('You have arrived at your 3rd destination')).toBe('');
+  });
+});
+
 describe('static map request', () => {
+  it('gives the 40-stop, 158-step Bungendore run a map URL under the limit, with every stop pinned', () => {
+    const input = makeRunPlanInput(40, 158);
+    expect(input.steps).toHaveLength(158);
+    const requests = buildStaticMapRequests(input, 'pk.test-token');
+    expect(requests.map(r => r.variant)).toEqual(['full', 'compact', 'ends']);
+    const [full] = requests;
+    expect(full.pins).toBe(40);
+    expect(full.rawUrlLength).toBeGreaterThan(MAX_STATIC_URL_LENGTH);
+    for (const r of requests) expect(r.url.length).toBeLessThanOrEqual(MAX_STATIC_URL_LENGTH);
+    expect(requests[2].pins).toBe(2);
+    expect(buildStaticMapUrl(input, 'pk.test-token')).toBe(full.url);
+  });
+
+
   it('keeps a 90-degree corner that falls between two evenly sampled points', () => {
     // 1000 points east, then 1000 north: an even 1-in-10 thinning would land on
     // indices ...990, 1000(corner)..., so put the corner at 995, off the sample grid.
@@ -126,5 +255,48 @@ describe('static map request', () => {
     expect(request.url).toContain('/auto/980x1280@2x');
     // Every block corner of the grid survives (one turn per block).
     expect(request.pointsAfter).toBeGreaterThanOrEqual(Math.round(158 * 0.9));
+  });
+});
+
+describe('fetching the run plan map', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('uses MAPBOX_TOKEN, else the public token the image is built with', () => {
+    expect(serverMapboxToken({ MAPBOX_TOKEN: 'pk.server', VITE_MAPBOX_TOKEN: 'pk.spa' })).toBe('pk.server');
+    expect(serverMapboxToken({ VITE_MAPBOX_TOKEN: 'pk.spa' })).toBe('pk.spa');
+    expect(serverMapboxToken({ MAPBOX_TOKEN: ' ' })).toBeNull();
+  });
+
+  it('says why there is no map when the server has no token', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchRunPlanMap(makeRunPlanInput(40, 158), {})).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(warn.mock.calls[0][0]).toContain('no Mapbox token');
+  });
+
+  it('falls back to a simpler overlay when Mapbox refuses the full map', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      return urls.length === 1 ? new Response('too many overlays', { status: 422 }) : new Response(PNG, { status: 200 });
+    }));
+    const png = await fetchRunPlanMap(makeRunPlanInput(40, 158), { MAPBOX_TOKEN: 'pk.secret-token' });
+    expect(png?.equals(PNG)).toBe(true);
+    expect(urls).toHaveLength(2);
+    expect(urls[1].length).toBeLessThan(urls[0].length);
+    // The token is never logged.
+    expect(JSON.stringify(warn.mock.calls)).toContain('422');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('pk.secret-token');
+  });
+
+  it('stops trying when the token is refused', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => new Response('', { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchRunPlanMap(makeRunPlanInput(40, 158), { MAPBOX_TOKEN: 'pk.bad' })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
