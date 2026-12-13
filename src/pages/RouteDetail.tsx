@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Archive, ArrowLeft, Flag, Info, Megaphone, Navigation, Play, RotateCcw } from 'lucide-react';
 import { useRoutes } from '../hooks';
+import { useWaitingSpotCells } from '../hooks/useWaitingSpotCells';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useDialog } from '../components/ui/dialogContext';
 import { Button } from '../components/ui/Button';
@@ -103,6 +104,13 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
   const [focusRequest, setFocusRequest] = useState<{ index: number; seq: number } | null>(null);
 
   const canNavigate = !!(route?.geometry && route?.navigationSteps && route.navigationSteps.length > 0);
+  // "Families waiting here" markers for signed-in brigade users, while the
+  // public page is live. Read-only authenticated feed; the server never sends
+  // these to anonymous viewers, and a user without access just sees none.
+  const waitingCells = useWaitingSpotCells(
+    route?.id,
+    !!user && (route?.status === 'published' || route?.status === 'active'),
+  );
 
   // Stops in order, per-leg stats, arrival times and turn arrows, all derived
   // from the saved route.
@@ -585,6 +593,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
               turnArrows={turnArrows}
               fitBoundsPadding={fitPadding}
               focusRequest={focusRequest}
+              waitingCells={waitingCells}
             />
           </div>
 

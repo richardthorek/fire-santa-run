@@ -11,8 +11,9 @@
  * - viewers      — anonymous public tracking pages; counted for "N watching".
  * - broadcasters — the navigator device's read side (receives viewer counts);
  *                  it SENDS location via HTTP POST /api/broadcast, not the socket.
- * - editors      — route-editor presence; kept on a separate set so editor
- *                  identities never reach public viewers.
+ * - editors      — route-editor presence, and the signed-in route overview's
+ *                  read-only waiting-spot feed; kept on a separate set so
+ *                  editor identities and waiting spots never reach public viewers.
  *
  * Scale note: this is per-process. Run a single replica (Container Apps
  * maxReplicas=1) so every viewer of a route shares one process; add a Redis /
@@ -40,8 +41,10 @@ interface RouteConnections {
   /**
    * Opt-in "families waiting here" pins from public viewers, keyed by an opaque
    * client-generated pin id. Ephemeral (memory only, never persisted), pruned by
-   * TTL, and only ever fanned out to the navigator in coarsened aggregate form —
-   * never echoed to other viewers. See ViewerPinsMessage in src/types.
+   * TTL, and only ever fanned out to authenticated connections (navigator,
+   * signed-in overview) in coarsened, k-anonymous aggregate form — never to
+   * public viewers, never as individual pins or ids. See ViewerPinsMessage in
+   * src/types.
    */
   viewerPins?: Map<string, { lng: number; lat: number; at: number }>;
 }
@@ -58,7 +61,7 @@ const VIEWER_PIN_TTL_MS = 15 * 60 * 1000;
 const MAX_VIEWER_PINS_PER_ROUTE = 2000;
 /**
  * Minimum viewers in a grid cell before it is shown. A cell of one or two
- * would reveal an individual's approximate position to the navigator, so
+ * would reveal an individual's approximate position, so
  * smaller cells are withheld (k-anonymity with k = 3).
  */
 const MIN_PIN_GROUP = 3;
@@ -94,31 +97,46 @@ function safeSend(ws: WebSocket, data: string): void {
   }
 }
 
+/** Drop pins whose viewer has gone quiet for longer than the TTL. */
+function pruneViewerPins(conns: RouteConnections): void {
+  const pins = conns.viewerPins;
+  if (!pins) return;
+  const now = Date.now();
+  for (const [id, pin] of pins) {
+    if (now - pin.at > VIEWER_PIN_TTL_MS) pins.delete(id);
+  }
+}
+
 /**
- * Fan out the coarsened, aggregated waiting-spot pins to the navigator's read
- * side ONLY. Viewers never receive this — they must not be able to see each
- * other. Prunes stale pins as a side effect.
+ * The waiting-spot message: k-anonymous cells (>= MIN_PIN_GROUP viewers per
+ * ~110 m square) and the total sharing. Never a pin id or a single viewer's
+ * position.
+ */
+function viewerPinsMessage(routeId: string, conns: RouteConnections): string {
+  return JSON.stringify({
+    type: 'viewer-pins',
+    routeId,
+    cells: aggregatePinCells(conns.viewerPins?.values() ?? [], MIN_PIN_GROUP),
+    total: conns.viewerPins?.size ?? 0,
+    timestamp: Date.now(),
+  });
+}
+
+/**
+ * Fan out the coarsened, aggregated waiting-spot cells to the authenticated
+ * connections ONLY: the navigator's read side (broadcasters) and signed-in
+ * brigade users on the route overview (editors). Anonymous public viewers
+ * never receive this. Prunes stale pins as a side effect.
  */
 function pushViewerPins(routeId: string): void {
   const conns = routes.get(routeId);
   if (!conns) return;
+  pruneViewerPins(conns);
+  if (conns.broadcasters.size === 0 && conns.editors.size === 0) return;
 
-  const pins = conns.viewerPins;
-  if (pins) {
-    const now = Date.now();
-    for (const [id, pin] of pins) {
-      if (now - pin.at > VIEWER_PIN_TTL_MS) pins.delete(id);
-    }
-  }
-
-  const data = JSON.stringify({
-    type: 'viewer-pins',
-    routeId,
-    cells: aggregatePinCells(pins?.values() ?? [], MIN_PIN_GROUP),
-    total: pins?.size ?? 0,
-    timestamp: Date.now(),
-  });
+  const data = viewerPinsMessage(routeId, conns);
   for (const ws of conns.broadcasters) safeSend(ws, data);
+  for (const ws of conns.editors) safeSend(ws, data);
 }
 
 export const hub = {
@@ -136,8 +154,12 @@ export const hub = {
       if (conns.lastLocation) safeSend(ws, conns.lastLocation);
       if (conns.lastRunStatus) safeSend(ws, conns.lastRunStatus);
     }
-    // The navigator's read side gets the current waiting-spot aggregate on join.
-    if (role === 'broadcaster') pushViewerPins(routeId);
+    // Authenticated connections (navigator, signed-in route overview) get the
+    // current waiting-spot cells on join. Public viewers never do.
+    if (role === 'broadcaster' || role === 'editor') {
+      pruneViewerPins(conns);
+      safeSend(ws, viewerPinsMessage(routeId, conns));
+    }
   },
 
   remove(routeId: string, role: RealtimeRole, ws: WebSocket): void {

@@ -5,6 +5,7 @@ import { MAPBOX_CONFIG, DEFAULT_CENTER, DEFAULT_MAP_STYLE } from '../config/mapb
 import type { Waypoint } from '../types';
 import { escapeHtml } from '../utils/htmlEscape';
 import type { LegLabel, TurnArrow } from '../utils/routeLegs';
+import { addOrUpdateWaitingSpots, waitingSpotRouteLine, type WaitingCell } from './map/waitingSpotLayer';
 
 // Import Mapbox token from config
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
@@ -45,6 +46,11 @@ export interface MapViewProps {
    * Bump `seq` to repeat the same stop.
    */
   focusRequest?: { index: number; seq: number } | null;
+  /**
+   * "Families waiting here" cells, drawn as numbered elf markers snapped to the
+   * route. Only pass these on signed-in pages; leave undefined elsewhere.
+   */
+  waitingCells?: WaitingCell[];
 }
 
 /** Route line colour for the overview: dark slate, reads on the light basemap. */
@@ -100,6 +106,7 @@ export function MapView({
   legLabels,
   controlsPosition = 'bottom-left',
   focusRequest,
+  waitingCells,
 }: MapViewProps) {
   // Latest click handler, read by the map's one-time click listener.
   const onMapClickRef = useRef(onMapClick);
@@ -433,6 +440,13 @@ export function MapView({
       }
     }
   }, [routeGeometry, mapLoaded, autoZoom, fitBoundsPadding, routeStyle, turnArrows]);
+
+  // Waiting-spot markers (signed-in pages only). Runs after the route layers
+  // so the markers stay on top when the route is redrawn.
+  useEffect(() => {
+    if (!map.current || !mapLoaded || !waitingCells) return;
+    addOrUpdateWaitingSpots(map.current, waitingCells, waitingSpotRouteLine(routeGeometry, waypoints));
+  }, [waitingCells, routeGeometry, waypoints, mapLoaded, routeStyle, turnArrows]);
 
   // Leg distance/time labels for the overview style. Plain HTML markers so
   // they sit above the route line and are not affected by the map style.
