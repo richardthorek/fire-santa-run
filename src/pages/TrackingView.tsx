@@ -8,6 +8,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useWebPubSub, useReverseGeocode } from '../hooks';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useDocumentTheme, useSystemTheme } from '../hooks/useSystemTheme';
 import {
   useRouteData,
   useRouteStatusPolling,
@@ -97,17 +98,9 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   // The start time is the brigade's wall-clock time in the route's own zone.
   const runTimeZone = routeTimeZone(route);
 
-  // The tracker is night-first: dark tokens while it's open, the viewer's own
-  // theme restored on the way out.
-  useEffect(() => {
-    const root = document.documentElement;
-    const previous = root.dataset.theme;
-    root.dataset.theme = 'dark';
-    return () => {
-      if (previous === undefined) delete root.dataset.theme;
-      else root.dataset.theme = previous;
-    };
-  }, []);
+  // The tracker follows the device's light or dark setting while it's open;
+  // the previous theme is restored on the way out.
+  useDocumentTheme(useSystemTheme());
 
   // When the last live broadcast arrived — drives the "Santa's signal may be
   // patchy" staleness chip. Re-checked on a timer, not just on new broadcasts,

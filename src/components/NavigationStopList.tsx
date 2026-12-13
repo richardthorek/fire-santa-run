@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'react';
 import type { Waypoint } from '../types';
 import { stopDisplayName } from '../utils/navigation';
 import { TOUCH_TARGET, Z_INDEX } from '../utils/constants';
-import { NIGHT } from './navigatorTheme';
+import { NAV } from './navigatorTheme';
 
 export interface NavigationStopListProps {
   waypoints: Waypoint[];
@@ -50,7 +50,7 @@ export function NavigationStopList({ waypoints, currentStopId, skippedWaypointId
                 aria-current={current ? 'step' : undefined}
                 style={{
                   ...styles.row,
-                  ...(current ? { border: `2px solid ${NIGHT.accentGreen}` } : null),
+                  ...(current ? { border: `2px solid ${NAV.accentGreen}` } : null),
                 }}
               >
                 <span style={styles.number}>{index + 1}</span>
@@ -59,7 +59,7 @@ export function NavigationStopList({ waypoints, currentStopId, skippedWaypointId
                   <span
                     style={{
                       ...styles.state,
-                      color: skipped ? NIGHT.accentAmber : wp.isCompleted ? NIGHT.accentGreen : NIGHT.text,
+                      color: skipped ? NAV.accentAmber : wp.isCompleted ? NAV.accentGreen : NAV.text,
                     }}
                   >
                     {state}
@@ -90,10 +90,10 @@ const styles: Record<string, React.CSSProperties> = {
     maxHeight: '80%',
     display: 'flex',
     flexDirection: 'column',
-    backgroundColor: NIGHT.surface,
-    color: NIGHT.text,
+    backgroundColor: NAV.surface,
+    color: NAV.text,
     borderRadius: '16px 16px 0 0',
-    border: `1px solid ${NIGHT.border}`,
+    border: `1px solid ${NAV.border}`,
     padding: '0.75rem 0.875rem calc(0.75rem + env(safe-area-inset-bottom, 0px))',
   },
   header: {
@@ -102,14 +102,14 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'space-between',
     marginBottom: '0.5rem',
   },
-  title: { margin: 0, fontSize: '1.125rem', fontWeight: 800, color: NIGHT.text },
+  title: { margin: 0, fontSize: '1.125rem', fontWeight: 800, color: NAV.text },
   close: {
     minHeight: TOUCH_TARGET.recommended,
     padding: '0 1rem',
     borderRadius: '12px',
-    border: `1px solid ${NIGHT.border}`,
+    border: `1px solid ${NAV.border}`,
     background: 'transparent',
-    color: NIGHT.text,
+    color: NAV.text,
     fontWeight: 700,
     cursor: 'pointer',
   },
@@ -128,7 +128,7 @@ const styles: Record<string, React.CSSProperties> = {
     gap: '0.75rem',
     padding: '0.5rem 0.75rem',
     borderRadius: '10px',
-    backgroundColor: NIGHT.raised,
+    backgroundColor: NAV.raised,
     border: `2px solid transparent`,
   },
   number: {
@@ -136,7 +136,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: '28px',
     height: '28px',
     borderRadius: '50%',
-    backgroundColor: NIGHT.border,
+    backgroundColor: NAV.border,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',

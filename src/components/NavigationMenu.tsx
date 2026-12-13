@@ -9,7 +9,7 @@ import { useEffect } from 'react';
 import { List, LogOut, Moon, OctagonAlert, Pause, Play, Sun, Volume2, VolumeX } from 'lucide-react';
 import { HoldToConfirmButton } from './HoldToConfirmButton';
 import { TOUCH_TARGET, Z_INDEX } from '../utils/constants';
-import { NIGHT } from './navigatorTheme';
+import { NAV } from './navigatorTheme';
 
 export interface NavigationMenuProps {
   voiceEnabled: boolean;
@@ -103,8 +103,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: '0.25rem',
     padding: '0.375rem',
     borderRadius: '14px',
-    backgroundColor: NIGHT.surface,
-    border: `1px solid ${NIGHT.border}`,
+    backgroundColor: NAV.surface,
+    border: `1px solid ${NAV.border}`,
     boxShadow: 'var(--ui-shadow)',
   },
   item: {
@@ -117,7 +117,7 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     borderRadius: '10px',
     background: 'transparent',
-    color: NIGHT.text,
+    color: NAV.text,
     fontSize: '0.9375rem',
     fontWeight: 700,
     textAlign: 'left',
@@ -130,7 +130,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   note: {
     padding: '0.5rem 0.75rem',
-    color: NIGHT.textMuted,
+    color: NAV.textMuted,
     fontSize: '0.8125rem',
     fontWeight: 600,
   },

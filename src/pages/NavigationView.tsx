@@ -7,6 +7,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useNavigation, useRoutes, useLocationBroadcast, useMediaSession, useSessionExpiry, useSessionKeepAlive } from '../hooks';
 import { useUndoableAction } from '../hooks/useUndoableAction';
+import { useSystemTheme } from '../hooks/useSystemTheme';
 import { useWakeLock } from '../utils/wakeLock';
 import { voiceService } from '../utils/voice';
 import { NavigationHeader } from '../components/NavigationHeader';
@@ -14,6 +15,7 @@ import { NavigationMap } from '../components/NavigationMap';
 import { NavigationPanel } from '../components/NavigationPanel';
 import { NavigationMenu } from '../components/NavigationMenu';
 import { NavigationStopList } from '../components/NavigationStopList';
+import { NAV } from '../components/navigatorTheme';
 import { BroadcastHealthBanner } from '../components/BroadcastHealthBanner';
 import { useDialog } from '../components/ui/dialogContext';
 import { clearStoredToken } from '../auth/suiteAuth';
@@ -78,6 +80,8 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   // Filled in once the broadcast hook exists; the navigation hook calls it after a reroute.
   const handleReroutedRef = useRef<(update: RerouteUpdate) => void>(() => {});
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  // Driving screen colours follow the device's light or dark setting.
+  const navTheme = useSystemTheme();
   const [keepScreenOn, setKeepScreenOn] = useState(true);
   const [hasStarted, setHasStarted] = useState(false);
   // Location access must be requested from a direct tap — iOS Safari silently
@@ -478,6 +482,7 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   return (
     <div
       className="full-viewport"
+      data-nav-theme={navTheme}
       style={{
         position: 'relative',
         width: '100vw',
@@ -699,14 +704,6 @@ const screenStyles: Record<string, React.CSSProperties> = {
   },
 };
 
-// Night palette for the on-map overlays (local, so the app-wide colour
-// tokens in index.css stay as they are). Matches NavigationPanel.
-const NIGHT_CONTROL = {
-  surface: 'rgba(17, 21, 27, 0.92)',
-  border: '#3A4552',
-  text: '#F5F7FA',
-} as const;
-
 const EDGE = '0.75rem';
 
 const overlayStyles: Record<string, React.CSSProperties> = {
@@ -733,10 +730,10 @@ const overlayStyles: Record<string, React.CSSProperties> = {
   },
   offline: {
     pointerEvents: 'auto',
-    backgroundColor: NIGHT_CONTROL.surface,
-    border: `1px solid ${NIGHT_CONTROL.border}`,
+    backgroundColor: NAV.overlaySurface,
+    border: `1px solid ${NAV.border}`,
     borderRadius: 'var(--border-radius-sm)',
-    color: NIGHT_CONTROL.text,
+    color: NAV.text,
     padding: '0.5rem 0.875rem',
     textAlign: 'center',
     fontSize: '0.875rem',

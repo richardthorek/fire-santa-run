@@ -11,6 +11,7 @@
 import { Menu, X } from 'lucide-react';
 import { FLOATING_PANEL, TOUCH_TARGET, Z_INDEX } from '../utils/constants';
 import { legStatusText, type NavigationLegStatus } from '../utils/navigation';
+import { NAV } from './navigatorTheme';
 
 
 export interface NavigationHeaderProps {
@@ -42,10 +43,10 @@ export function NavigationHeader({
         position: 'relative',
         zIndex: Z_INDEX.floatingPanel,
         pointerEvents: 'auto',
-        // Off route: deep orange so white text stays AA.
-        backgroundColor: offLeg ? 'rgba(191, 54, 12, 0.96)' : 'rgba(17, 21, 27, 0.92)',
+        // Off route: deep orange with white text (AA) in both themes.
+        backgroundColor: offLeg ? 'rgba(191, 54, 12, 0.96)' : NAV.overlaySurface,
         backdropFilter: FLOATING_PANEL.backdrop.blur,
-        color: '#F5F7FA',
+        color: offLeg ? '#F5F7FA' : NAV.text,
         padding: '0.375rem 0.375rem 0.375rem 0.875rem',
         display: 'flex',
         alignItems: 'center',
@@ -84,8 +85,8 @@ export function NavigationHeader({
           width: TOUCH_TARGET.recommended,
           height: TOUCH_TARGET.recommended,
           borderRadius: '12px',
-          border: '1px solid rgba(255,255,255,0.35)',
-          background: 'rgba(255,255,255,0.12)',
+          border: `1px solid ${offLeg ? 'rgba(255,255,255,0.35)' : NAV.controlBorder}`,
+          background: offLeg ? 'rgba(255,255,255,0.12)' : NAV.controlBg,
           color: 'inherit',
           display: 'flex',
           alignItems: 'center',
