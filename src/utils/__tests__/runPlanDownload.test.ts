@@ -15,7 +15,7 @@ describe('runPlanDownload', () => {
   });
 
   it('names the file after the run and the paper', () => {
-    expect(runPlanFilename(route, 'A4')).toBe('Bungendore 2026 run-run-plan-A4.pdf');
+    expect(runPlanFilename(route, 'A4')).toBe('Bungendore-2026-run-run-plan-A4.pdf');
   });
 
   it('downloads with the sign-in header and reports a failure in words', async () => {
@@ -23,6 +23,6 @@ describe('runPlanDownload', () => {
     vi.stubGlobal('fetch', fetchMock);
     const result = await downloadRunPlanPdf(route);
     expect(fetchMock.mock.calls[0][1]).toEqual({ headers: { Authorization: 'Bearer test' } });
-    expect(result).toEqual({ ok: false, message: 'The PDF could not be made. Try again.' });
+    expect(result).toEqual({ ok: false, message: 'The PDF could not be made. Sign in as the brigade and try again.' });
   });
 });

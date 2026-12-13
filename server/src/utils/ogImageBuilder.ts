@@ -8,6 +8,7 @@
  * All logic is pure-function so it can be unit-tested without a network or
  * Azure dependency.
  */
+import { MAP_STYLE, STATIC_MAP_PADDING } from './printTheme.js';
 
 export interface OGImageData {
   routeName: string;
@@ -52,8 +53,8 @@ export function buildMapboxStaticUrl(
 
   // 'auto' zoom fits the geometry
   return (
-    `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/` +
-    `${overlay}/auto/${width}x${height}@2x?padding=40&access_token=${token}`
+    `https://api.mapbox.com/styles/v1/${MAP_STYLE}/static/` +
+    `${overlay}/auto/${width}x${height}@2x?padding=${STATIC_MAP_PADDING}&access_token=${encodeURIComponent(token)}`
   );
 }
 

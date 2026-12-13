@@ -10,18 +10,20 @@
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { drawRouteMap, type MapStep, type RouteMapImage } from './routeMapDrawing.js';
+import {
+  CAP_MID, PRINT_COLOURS, PRINT_FONTS, PRINT_SIZES_A3, drawMapFrame, drawStopMarker, paperScale, stopMarkerFill, stopMarkerWidth,
+  type PaperSize,
+} from './printTheme.js';
 
-export type PosterSize = 'A3' | 'A4';
+export type PosterSize = PaperSize;
 
-const INK = '#0C1220';
-const MUTED = '#3A4250';
-const RULE = '#D9DDE3';
-const WHITE = '#FFFFFF';
+// The shared print theme (printTheme.ts). The poster is the one public,
+// festive document: it adds the brigade accent, the accent bar and the hat.
+const { ink: INK, muted: MUTED, rule: RULE, white: WHITE } = PRINT_COLOURS;
 /** Same as --santa-red: the accent when the brigade has no theme colour. */
-const DEFAULT_ACCENT = '#D8232A';
-const HAT_RED = '#D8232A';
-/** Helvetica's cap-height midpoint, in em below the line top PDFKit draws text from. */
-const CAP_MID = 0.36;
+const DEFAULT_ACCENT = PRINT_COLOURS.brand;
+const HAT_RED = PRINT_COLOURS.brand;
+const { regular: FONT_REGULAR, bold: FONT_BOLD } = PRINT_FONTS;
 
 /** One stop in the poster table: number badge, then address, at `x` within its line. */
 interface StopPiece {
@@ -82,10 +84,10 @@ export interface PosterInput {
   steps?: MapStep[];
 }
 
-/** Turn-arrow length on the map page at A3, in points: 15.6 pt on A4. */
-export const POSTER_ARROW_A3 = 22;
-/** Stop-number circle diameter on the map page at A3, in points. */
-export const POSTER_MAP_PIN_A3 = 22;
+/** Turn-arrow length on the map page at A3, in points: 15.6 pt on A4. Shared with the run plan. */
+export const POSTER_ARROW_A3 = PRINT_SIZES_A3.mapArrow;
+/** Stop-number circle diameter on the map page at A3, in points. Shared with the run plan. */
+export const POSTER_MAP_PIN_A3 = PRINT_SIZES_A3.mapMarker;
 
 /** Renders the QR code as a PNG so PDFKit can embed it without a canvas. */
 export async function buildQrPng(value: string): Promise<Buffer> {
@@ -288,7 +290,7 @@ const MIN_FIT = 0.45;
 export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: PosterSize = 'A3'): Promise<Buffer> {
   // Everything is designed at A3 and multiplied by `s`, so A4 is a uniform
   // shrink of the same sheet rather than a second layout.
-  const s = size === 'A3' ? 1 : Math.SQRT1_2;
+  const s = paperScale(size);
   const MARGIN = 48 * s;
   // No bottom margin: every block is placed explicitly and measured first, so
   // PDFKit must never add a page on its own (the footer used to trigger one).
@@ -310,9 +312,9 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   const accent = normalizeHexColor(input.themeColor) ?? DEFAULT_ACCENT;
   const accentText = accentTextOnWhite(accent);
   const bands = bandStops(input.stops, input.timeZone);
-  // The numbers printed in the table, in table order (untimed stops come last), for the map pins.
+  // Stops are numbered in route order, the start is 1: the same rule as the run plan.
   const stopNumbers = new Map<PosterStop, number>();
-  bands.flatMap(band => band.stops).forEach((stop, i) => stopNumbers.set(stop, i + 1));
+  input.stops.forEach((stop, i) => stopNumbers.set(stop, i + 1));
   const showTable = bands.some(band => band.label);
 
   // Logo: PDFKit parses on embed, so a corrupt image is dropped here, not mid-layout.
@@ -328,13 +330,13 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   const widthOf = (text: string, font: string, fontSize: number) => doc.font(font).fontSize(fontSize).widthOfString(text);
 
   // Fixed blocks at the foot of the sheet, measured from the bottom up.
-  const footerSize = 12 * s;
+  const footerSize = PRINT_SIZES_A3.footerFont * s;
   const footerY = pageH - MARGIN * 0.75 - footerSize;
   const url = input.shareUrl.replace(/^https?:\/\//, '');
   const ctaLines: Array<[string, string, number, string]> = [
-    ['Scan to track Santa LIVE', 'Helvetica-Bold', 28 * s, INK],
-    [url, 'Helvetica', 17 * s, MUTED],
-    ['Free on any phone. No app, no sign-up. Watch the truck move street by street.', 'Helvetica', 15 * s, MUTED],
+    ['Scan to track Santa LIVE', FONT_BOLD, 28 * s, INK],
+    [url, FONT_REGULAR, 17 * s, MUTED],
+    ['Free on any phone. No app, no sign-up. Watch the truck move street by street.', FONT_REGULAR, 15 * s, MUTED],
   ];
   const ctaGap = 4 * s;
   const ctaHeight = ctaLines.reduce((sum, [text, font, fs]) => sum + heightOf(text, font, fs) + ctaGap, 0);
@@ -356,19 +358,19 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   const gap = 16 * s;
   const textMax = width - (logo ? logoSize + gap : 0);
   const textW = Math.min(textMax, Math.max(
-    widthOf(input.brigadeName, 'Helvetica-Bold', nameSize),
-    input.brigadeLocation ? widthOf(input.brigadeLocation, 'Helvetica', locSize) : 0,
+    widthOf(input.brigadeName, FONT_BOLD, nameSize),
+    input.brigadeLocation ? widthOf(input.brigadeLocation, FONT_REGULAR, locSize) : 0,
   ) + 2);
-  const nameH = heightOf(input.brigadeName, 'Helvetica-Bold', nameSize, textW);
-  const locH = input.brigadeLocation ? heightOf(input.brigadeLocation, 'Helvetica', locSize, textW) : 0;
+  const nameH = heightOf(input.brigadeName, FONT_BOLD, nameSize, textW);
+  const locH = input.brigadeLocation ? heightOf(input.brigadeLocation, FONT_REGULAR, locSize, textW) : 0;
   const idH = Math.max(logo ? logoSize : 0, nameH + locH);
   const idX = (pageW - ((logo ? logoSize + gap : 0) + textW)) / 2;
   if (logo) doc.image(logo, idX, y + (idH - logoSize) / 2, { fit: [logoSize, logoSize], align: 'center', valign: 'center' });
   const textX = idX + (logo ? logoSize + gap : 0);
   const textY = y + (idH - nameH - locH) / 2;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(nameSize).text(input.brigadeName, textX, textY, { width: textW, align: logo ? 'left' : 'center' });
+  doc.fillColor(INK).font(FONT_BOLD).fontSize(nameSize).text(input.brigadeName, textX, textY, { width: textW, align: logo ? 'left' : 'center' });
   if (input.brigadeLocation) {
-    doc.fillColor(MUTED).font('Helvetica').fontSize(locSize).text(input.brigadeLocation, textX, textY + nameH, { width: textW, align: logo ? 'left' : 'center' });
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(locSize).text(input.brigadeLocation, textX, textY + nameH, { width: textW, align: logo ? 'left' : 'center' });
   }
   y += idH + 18 * s;
 
@@ -377,11 +379,11 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   y += hatH + 10 * s;
 
   const headSize = 84 * s;
-  doc.fillColor(accentText).font('Helvetica-Bold').fontSize(headSize).text('Santa is coming!', MARGIN, y, { width, align: 'center' });
+  doc.fillColor(accentText).font(FONT_BOLD).fontSize(headSize).text('Santa is coming!', MARGIN, y, { width, align: 'center' });
   y = doc.y + 4 * s;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(32 * s).text(input.routeName, MARGIN, y, { width, align: 'center' });
+  doc.fillColor(INK).font(FONT_BOLD).fontSize(32 * s).text(input.routeName, MARGIN, y, { width, align: 'center' });
   y = doc.y + 6 * s;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(25 * s).text(`${input.dayLabel}  ·  from ${input.timeLabel}`, MARGIN, y, { width, align: 'center' });
+  doc.fillColor(INK).font(FONT_BOLD).fontSize(25 * s).text(`${input.dayLabel}  ·  from ${input.timeLabel}`, MARGIN, y, { width, align: 'center' });
   y = doc.y + 22 * s;
 
   // Time-band table, scaled to fit between the date line and the QR box.
@@ -417,7 +419,7 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
 
   function drawFooter(): void {
     doc.moveTo(MARGIN + width * 0.3, footerY - 8 * s).lineTo(MARGIN + width * 0.7, footerY - 8 * s).lineWidth(0.8 * s).strokeColor(RULE).stroke();
-    doc.fillColor(MUTED).font('Helvetica').fontSize(footerSize)
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(footerSize)
       .text('Powered by Fire Santa Run', MARGIN, footerY, { width, align: 'center', lineBreak: false });
   }
 
@@ -430,14 +432,14 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
     doc.addPage();
     doc.rect(0, 0, pageW, barH).fill(accent);
     let my = barH + 30 * s;
-    doc.fillColor(accentText).font('Helvetica-Bold').fontSize(54 * s).text("Santa's route", MARGIN, my, { width, align: 'center' });
+    doc.fillColor(accentText).font(FONT_BOLD).fontSize(54 * s).text("Santa's route", MARGIN, my, { width, align: 'center' });
     my = doc.y + 4 * s;
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(24 * s)
+    doc.fillColor(INK).font(FONT_BOLD).fontSize(24 * s)
       .text(`${input.routeName}  ·  ${input.dayLabel}`, MARGIN, my, { width, align: 'center', height: 24 * s * 1.3, ellipsis: true });
     my = doc.y + 16 * s;
     const legendSize = 15 * s;
     const legend = 'The numbers match the stops on the poster. Arrows show which way Santa turns.';
-    const legendY = footerY - 22 * s - heightOf(legend, 'Helvetica', legendSize);
+    const legendY = footerY - 22 * s - heightOf(legend, FONT_REGULAR, legendSize);
     const box = { x: MARGIN, y: my, width, height: legendY - 12 * s - my };
     const pinD = POSTER_MAP_PIN_A3 * s;
     const drawn = drawRouteMap(doc, {
@@ -447,21 +449,16 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
       steps: input.steps ?? [],
       pins,
       lineColour: accent,
-      lineWidth: 5 * s,
+      lineWidth: PRINT_SIZES_A3.mapLine * s,
       arrowSize: POSTER_ARROW_A3 * s,
       arrowColour: INK,
       pinFootprint: ([cx, cy]) => ({ cx, cy, r: pinD / 2 + 1.5 * s }),
-      drawPin: (pin, [cx, cy]) => {
-        const label = String(pin.number);
-        const fs = pinD * (label.length > 2 ? 0.42 : 0.52);
-        doc.circle(cx, cy, pinD / 2).lineWidth(1.5 * s).fillAndStroke(accentText, WHITE);
-        doc.fillColor(textOnAccent(accentText)).font('Helvetica-Bold').fontSize(fs)
-          .text(label, cx - widthOf(label, 'Helvetica-Bold', fs) / 2, cy - CAP_MID * fs * 1.05, { lineBreak: false });
-      },
+      drawPin: (pin, [cx, cy]) => drawStopMarker(doc, {
+        label: String(pin.number), cx, cy, d: pinD, fill: stopMarkerFill(pin.number - 1, accentText), ring: 1.5 * s,
+      }),
     });
-    const { placed } = drawn;
-    doc.lineWidth(3 * s).strokeColor(accent).rect(placed.x - 1.5 * s, placed.y - 1.5 * s, placed.width + 3 * s, placed.height + 3 * s).stroke();
-    doc.fillColor(MUTED).font('Helvetica').fontSize(legendSize).text(legend, MARGIN, legendY, { width, align: 'center' });
+    drawMapFrame(doc, drawn.placed, accent, s);
+    doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(legendSize).text(legend, MARGIN, legendY, { width, align: 'center' });
     drawFooter();
   }
 
@@ -475,27 +472,25 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
     const padX = 12 * s * Math.max(fit, 0.7);
     const headSize = Math.max(12 * k, 10 * s);
     const labels = bands.map(band => band.label || 'Time to be confirmed');
-    const labelW = Math.max(...labels.map(label => widthOf(label, 'Helvetica-Bold', labelSize))) + padX * 2;
+    const labelW = Math.max(...labels.map(label => widthOf(label, FONT_BOLD, labelSize))) + padX * 2;
     const namesW = width - labelW - padX * 2;
     // Each stop is a filled number badge, then its address; stops never split across lines.
-    const numSize = nameSize * 0.72;
     const badgeH = nameSize * 1.25;
     const badgeGap = nameSize * 0.35;
-    const sepW = widthOf('   ·   ', 'Helvetica', nameSize);
-    const textLineH = heightOf('X', 'Helvetica', nameSize, namesW);
+    const sepW = widthOf('   ·   ', FONT_REGULAR, nameSize);
+    const textLineH = heightOf('X', FONT_REGULAR, nameSize, namesW);
     const lineH = Math.max(badgeH, textLineH) + 3 * k;
-    let n = 0;
     const rows = bands.map((band, i) => {
       const lines: StopLine[] = [];
       let line: StopLine | null = null;
       for (const stop of band.stops) {
-        const num = String(++n);
-        const badgeW = Math.max(badgeH, widthOf(num, 'Helvetica-Bold', numSize) + badgeH * 0.5);
+        const num = String(stopNumbers.get(stop) ?? 0);
+        const badgeW = stopMarkerWidth(doc, num, badgeH);
         const addrX = badgeW + badgeGap;
         const addrMax = namesW - addrX;
-        const addrW = Math.min(widthOf(stop.name, 'Helvetica', nameSize), addrMax);
+        const addrW = Math.min(widthOf(stop.name, FONT_REGULAR, nameSize), addrMax);
         // An address too long for one line wraps under itself, on a line of its own.
-        const addrH = heightOf(stop.name, 'Helvetica', nameSize, addrMax);
+        const addrH = heightOf(stop.name, FONT_REGULAR, nameSize, addrMax);
         const height = addrH > textLineH * 1.5 ? lineH / 2 - CAP_MID * nameSize + addrH + 3 * k : lineH;
         const piece: StopPiece = { num, name: stop.name, x: 0, badgeW, addrX, addrW, wrapW: addrMax, height };
         const w = addrX + addrW;
@@ -509,18 +504,16 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
         }
       }
       const namesH = lines.reduce((sum, l) => sum + l.height, 0);
-      const textH = Math.max(namesH, heightOf(labels[i], 'Helvetica-Bold', labelSize, labelW));
+      const textH = Math.max(namesH, heightOf(labels[i], FONT_BOLD, labelSize, labelW));
       return { label: labels[i], lines, height: textH + padY * 2 };
     });
-    const titleH = heightOf('X', 'Helvetica-Bold', 15 * s) + 6 * s;
-    const headH = heightOf('X', 'Helvetica-Bold', headSize) + padY * 1.4;
-    return { labelSize, nameSize, numSize, badgeH, sepW, lineH, padY, padX, headSize, labelW, namesW, rows, titleH, headH };
+    const titleH = heightOf('X', FONT_BOLD, 15 * s) + 6 * s;
+    const headH = heightOf('X', FONT_BOLD, headSize) + padY * 1.4;
+    return { labelSize, nameSize, badgeH, sepW, lineH, padY, padX, headSize, labelW, namesW, rows, titleH, headH };
   }
 
-  /** Draws one row's stops: accent number badges with white numbers, then the address in ink. */
+  /** Draws one row's stops: the shared numbered stop markers, then the address in ink. */
   function drawStops(m: ReturnType<typeof tableMetrics>, lines: StopLine[], left: number, top: number): void {
-    const badgeFill = accentText; // the accent darkened until white text on it reaches 4.5:1
-    const numColour = textOnAccent(badgeFill);
     const capMid = CAP_MID;
     let ly = top;
     for (const line of lines) {
@@ -528,16 +521,16 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
       line.pieces.forEach((p, j) => {
         const x = left + p.x;
         if (j > 0) {
-          doc.fillColor(MUTED).font('Helvetica').fontSize(m.nameSize)
-            .text('·', x - (m.sepW + widthOf('·', 'Helvetica', m.nameSize)) / 2, cy - capMid * m.nameSize, { lineBreak: false });
+          doc.fillColor(MUTED).font(FONT_REGULAR).fontSize(m.nameSize)
+            .text('·', x - (m.sepW + widthOf('·', FONT_REGULAR, m.nameSize)) / 2, cy - capMid * m.nameSize, { lineBreak: false });
         }
-        doc.roundedRect(x, cy - m.badgeH / 2, p.badgeW, m.badgeH, m.badgeH / 2).fill(badgeFill);
-        doc.fillColor(numColour).font('Helvetica-Bold').fontSize(m.numSize)
-          .text(p.num, x + (p.badgeW - widthOf(p.num, 'Helvetica-Bold', m.numSize)) / 2, cy - capMid * m.numSize, { lineBreak: false });        // PDFKit wraps whenever a width is given, even with lineBreak: false, and its wrapper can
+        // The accent is darkened until white on it reaches 4.5:1; the start is green.
+        drawStopMarker(doc, { label: p.num, cx: x + p.badgeW / 2, cy, d: m.badgeH, fill: stopMarkerFill(Number(p.num) - 1, accentText) });
+        // PDFKit wraps whenever a width is given, even with lineBreak: false, and its wrapper can
         // break a string that widthOf says fits. A piece measured as one line is drawn with no
         // width, so it can never wrap into the row below; only pieces laid out as wrapped get one.
         const textOpts = p.height > m.lineH ? { width: p.wrapW } : { lineBreak: false };
-        doc.fillColor(INK).font('Helvetica').fontSize(m.nameSize).text(p.name, x + p.addrX, cy - capMid * m.nameSize, textOpts);
+        doc.fillColor(INK).font(FONT_REGULAR).fontSize(m.nameSize).text(p.name, x + p.addrX, cy - capMid * m.nameSize, textOpts);
       });
       ly += line.height;
     }
@@ -551,14 +544,14 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   /** Draws the table from `top`; rows past `limit` continue on a new page. Returns the y below it. */
   function drawTable(fit: number, top: number, limit: number): number {
     const m = tableMetrics(fit);
-    doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(15 * s)
+    doc.fillColor(MUTED).font(FONT_BOLD).fontSize(15 * s)
       .text(posterTimesHeading(input.zoneLabel), MARGIN, top, { width, align: 'center', characterSpacing: 1 * s });
     let ty = top + m.titleH;
     let sectionTop = ty;
     const header = () => {
       const fill = accent;
       doc.rect(MARGIN, ty, width, m.headH).fill(fill);
-      doc.fillColor(textOnAccent(fill)).font('Helvetica-Bold').fontSize(m.headSize);
+      doc.fillColor(textOnAccent(fill)).font(FONT_BOLD).fontSize(m.headSize);
       const textY = ty + (m.headH - doc.currentLineHeight()) / 2;
       doc.text('TIME', MARGIN + m.padX, textY, { width: m.labelW - m.padX, lineBreak: false });
       doc.text('STOPS', MARGIN + m.labelW + m.padX, textY, { width: m.namesW, lineBreak: false });
@@ -580,7 +573,7 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
       }
       if (i % 2 === 1) doc.rect(MARGIN, ty, width, row.height).fill(pale);
       if (i > 0) doc.moveTo(MARGIN, ty).lineTo(MARGIN + width, ty).lineWidth(0.6 * s).strokeColor(RULE).stroke();
-      doc.fillColor(INK).font('Helvetica-Bold').fontSize(m.labelSize).text(row.label, MARGIN + m.padX, ty + m.padY, { width: m.labelW - m.padX });
+      doc.fillColor(INK).font(FONT_BOLD).fontSize(m.labelSize).text(row.label, MARGIN + m.padX, ty + m.padY, { width: m.labelW - m.padX });
       drawStops(m, row.lines, MARGIN + m.labelW + m.padX, ty + m.padY);
       ty += row.height;
     });

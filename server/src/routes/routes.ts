@@ -14,6 +14,7 @@ import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
 import { consumeRateLimit, type RateLimitOptions } from '../utils/rateLimit.js';
 import { findRouteEntityById, needsScan, rememberRouteLocation } from '../utils/publicRouteLookup.js';
+import { paperFromQuery, pdfFilename } from '../utils/printTheme.js';
 
 /**
  * Per-IP budget for anonymous lookups that miss the routeId cache and need a
@@ -528,6 +529,7 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
     const permissionCheck = checkBrigadeAccess(authResult, brigadeId, 'manage_routes');
     if (!permissionCheck.authorized) return c.json({ error: 'Forbidden', message: permissionCheck.error || 'Insufficient permissions' }, 403);
 
+    const posterSize = paperFromQuery(c.req.query('size'));
     const client = await getTableClient(ROUTES_TABLE);
     const route = entityToRoute(await client.getEntity(brigadeId, c.req.param('id')));
     const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(brigadeId, brigadeId).catch(() => null) as any;
@@ -559,8 +561,8 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
       map,
       geometry: planned.geometry?.coordinates,
       steps: planned.steps,
-    }, await buildQrPng(shareUrl), c.req.query('size') === 'A4' ? 'A4' : 'A3');
-    const filename = `${(route.name || 'poster').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'poster'}-poster.pdf`;
+    }, await buildQrPng(shareUrl), posterSize);
+    const filename = pdfFilename(route.name, 'poster', posterSize);
     return new Response(new Uint8Array(pdf), {
       status: 200,
       headers: {
@@ -592,10 +594,10 @@ routesRouter.get('/:id/run-plan.pdf', async (c) => {
 
     const client = await getTableClient(ROUTES_TABLE);
     const route = entityToRoute(await client.getEntity(brigadeId, c.req.param('id')));
-    const size = (c.req.query('size') || '').toUpperCase() === 'A4' ? 'A4' : 'A3';
+    const size = paperFromQuery(c.req.query('size'));
     const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(brigadeId, brigadeId).catch(() => null) as any;
     const plan = await buildPlan({ ...(route as any), brigadeName: brigadeEntity?.name || undefined }, { size, email: false });
-    const filename = `${(route.name || 'run').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'run'}-run-plan-${size}.pdf`;
+    const filename = pdfFilename(route.name, 'run-plan', size);
     return new Response(new Uint8Array(plan.pdf), {
       status: 200,
       headers: {

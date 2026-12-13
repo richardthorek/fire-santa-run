@@ -55,6 +55,7 @@ export type OverflowActionId =
   | 'navigate'
   | 'analytics'
   | 'export'
+  | 'print'
   | 'offline'
   | 'duplicate'
   | 'unpublish'
@@ -113,6 +114,8 @@ export function overflowActionsFor(status: RouteStatus, ctx: OverflowContext): O
     reason: canShare ? undefined : 'Route must be published before sharing',
   });
   items.push({ id: 'preview-public', label: 'Preview public page', group: 'run', disabled: false });
+  // Every printed document (run plan, poster, turn-by-turn) in one place.
+  items.push({ id: 'print', label: 'Print and PDFs', group: 'run', disabled: false });
   items.push({
     id: 'instructions',
     label: 'Turn-by-turn instructions',

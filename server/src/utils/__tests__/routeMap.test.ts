@@ -149,7 +149,8 @@ describe('run plan map arrows', () => {
     const fit = map.width / view.width;
     const pins = input.stops.map(s => {
       const [x, y] = projectToImage(view, s.coordinates);
-      return [map.x + (x / 2) * fit, map.y + (y / 2) * fit - MAP_PIN_A3 * 0.62];
+      // Stop markers are circles centred on the stop, as on the poster.
+      return [map.x + (x / 2) * fit, map.y + (y / 2) * fit];
     });
     for (const a of arrows) {
       expect(a.page).toBe(0);
@@ -159,7 +160,7 @@ describe('run plan map arrows', () => {
       expect(a.y + a.height).toBeLessThanOrEqual(map.y + map.height);
       for (const [cx, cy] of pins) {
         // The arrow's box centre is never inside a pin.
-        expect(Math.hypot(a.x + a.width / 2 - cx, a.y + a.height / 2 - cy)).toBeGreaterThan(MAP_PIN_A3 * 0.6);
+        expect(Math.hypot(a.x + a.width / 2 - cx, a.y + a.height / 2 - cy)).toBeGreaterThan(MAP_PIN_A3 / 2);
       }
     }
   });
