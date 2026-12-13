@@ -98,11 +98,37 @@ export function RoutePreviewModal({ route, isOpen, onClose }: RoutePreviewModalP
       {/* Consolidated print styles */}
       <style>{`
         @media print {
-          body > *:not(.route-preview-modal-root) {
-            display: none !important;
+          /* The modal sits inside the app root, not directly under body, so hide
+             by visibility: only the modal and its contents print, and the modal
+             takes the whole page instead of its scrolling window. */
+          body * {
+            visibility: hidden !important;
+          }
+          .route-preview-modal-root,
+          .route-preview-modal-root * {
+            visibility: visible !important;
           }
           .route-preview-modal-root {
+            position: absolute !important;
+            inset: 0 auto auto 0 !important;
+            width: 100% !important;
+            height: auto !important;
+            padding: 0 !important;
+            background: white !important;
             display: block !important;
+          }
+          .route-preview-panel {
+            max-width: none !important;
+            max-height: none !important;
+            width: 100% !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+            overflow: visible !important;
+          }
+          .route-preview-steps {
+            overflow: visible !important;
+            max-height: none !important;
+            flex: none !important;
           }
           .preview-no-print {
             display: none !important;
@@ -137,6 +163,7 @@ export function RoutePreviewModal({ route, isOpen, onClose }: RoutePreviewModalP
       >
         {/* Modal panel */}
         <div
+          className="route-preview-panel"
           style={{
             backgroundColor: 'white',
             borderRadius: FLOATING_PANEL.borderRadius.standard,
@@ -241,6 +268,7 @@ export function RoutePreviewModal({ route, isOpen, onClose }: RoutePreviewModalP
 
           {/* Steps list */}
           <div
+            className="route-preview-steps"
             style={{
               flex: 1,
               overflowY: 'auto',
