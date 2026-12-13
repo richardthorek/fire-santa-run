@@ -40,6 +40,12 @@ export interface PlanStop {
 export interface PlanStep {
   instruction: string;
   distance: number;
+  /** Mapbox maneuver type ("turn", "depart", "arrive", "roundabout", ...), when saved. */
+  type?: string;
+  /** Mapbox maneuver modifier ("left", "slight right", "uturn", ...), when saved. */
+  modifier?: string;
+  /** Where the maneuver happens, [lng, lat], when saved. */
+  location?: [number, number];
 }
 
 export interface RunPlanInput {
@@ -147,58 +153,96 @@ export interface StaticMapRequest {
   pointsAfter: number;
   /** Douglas-Peucker tolerance used, in metres (0 means no simplification was needed). */
   toleranceMetres: number;
+  /** Length of the URL with the unsimplified route line. */
+  rawUrlLength: number;
+  /** Numbered pins drawn. */
+  pins: number;
+  /**
+   * full: every stop numbered (first 60) and the route line.
+   * compact: the same pins at 4 decimal places (about 10 m) and a coarser line,
+   *   in half the URL budget.
+   * ends: only the start and finish pins and the route line.
+   */
+  variant: 'full' | 'compact' | 'ends';
 }
 
+/** The URL budget of each fallback request, shortest last. */
+const COMPACT_URL_LENGTH = Math.floor(MAX_STATIC_URL_LENGTH / 2);
+
 /**
- * The Mapbox Static Images request for the run: the route as a violet line, every
- * stop numbered (first 60). The route line is simplified with the smallest
- * Douglas-Peucker tolerance whose URL fits under MAX_STATIC_URL_LENGTH, found by
- * binary search, so it follows the streets instead of cutting across blocks.
+ * The Mapbox Static Images requests for the run, best first. Each draws the route
+ * as a violet line and numbered stops; the line is simplified with the smallest
+ * Douglas-Peucker tolerance whose URL fits its budget, found by binary search, so
+ * it follows the streets instead of cutting across blocks. The later requests
+ * are simpler overlays to try if Mapbox refuses the first, so the plan still
+ * gets a map rather than none.
  * Built and fetched on the server only: the token never reaches the browser.
  */
-export function buildStaticMapRequest(input: RunPlanInput, accessToken: string): StaticMapRequest | null {
+export function buildStaticMapRequests(input: RunPlanInput, accessToken: string): StaticMapRequest[] {
   const path = (input.geometry?.coordinates?.length ?? 0) >= 2
     ? input.geometry!.coordinates
     : input.stops.map(s => s.coordinates);
-  if (path.length < 2) return null;
-
-  const round5 = (n: number) => Math.round(n * POLYLINE_PRECISION) / POLYLINE_PRECISION;
-  const pins = input.stops.slice(0, MAX_MAP_STOPS).map((stop, index) => {
-    const colour = index === 0 ? '1E9E62' : 'D8232A';
-    const [lng, lat] = stop.coordinates;
-    return `pin-s-${index + 1}+${colour}(${round5(lng)},${round5(lat)})`;
-  });
+  if (path.length < 2) return [];
+  const raw = dedupe(path as [number, number][]);
   const { width, height } = MAP_IMAGE_SIZE;
-  const urlFor = (line: [number, number][]) => {
-    const overlay = [`path-4+7C3AED-0.85(${encodeURIComponent(encodePolyline(line))})`, ...pins].join(',');
-    return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${overlay}/auto/${width}x${height}@2x?padding=${MAP_PADDING}&access_token=${encodeURIComponent(accessToken)}`;
+
+  const pinsFor = (decimals: number, endsOnly: boolean) => {
+    const scale = 10 ** decimals;
+    const round = (n: number) => Math.round(n * scale) / scale;
+    const stops = input.stops.slice(0, MAX_MAP_STOPS);
+    const last = Math.min(input.stops.length, MAX_MAP_STOPS) - 1;
+    return stops.flatMap((stop, index) => {
+      if (endsOnly && index !== 0 && index !== last) return [];
+      const colour = index === 0 ? '1E9E62' : 'D8232A';
+      const [lng, lat] = stop.coordinates;
+      return [`pin-s-${index + 1}+${colour}(${round(lng)},${round(lat)})`];
+    });
   };
 
-  const raw = dedupe(path as [number, number][]);
-  let best = raw;
-  let tolerance = 0;
-  if (urlFor(raw).length > MAX_STATIC_URL_LENGTH) {
-    // Smallest tolerance (to 0.1 m) that fits. Larger tolerance never adds points.
-    let lo = 0;
-    let hi = 1;
-    while (urlFor(simplifyPath(raw, hi)).length > MAX_STATIC_URL_LENGTH && hi < 50_000) hi *= 2;
-    best = simplifyPath(raw, hi);
-    tolerance = hi;
-    while (hi - lo > 0.1) {
-      const mid = (lo + hi) / 2;
-      const candidate = simplifyPath(raw, mid);
-      if (urlFor(candidate).length <= MAX_STATIC_URL_LENGTH) {
-        hi = mid;
-        best = candidate;
-        tolerance = mid;
-      } else {
-        lo = mid;
+  const build = (variant: StaticMapRequest['variant'], pins: string[], budget: number): StaticMapRequest | null => {
+    const urlFor = (line: [number, number][]) => {
+      const overlay = [`path-4+7C3AED-0.85(${encodeURIComponent(encodePolyline(line))})`, ...pins].join(',');
+      return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${overlay}/auto/${width}x${height}@2x?padding=${MAP_PADDING}&access_token=${encodeURIComponent(accessToken)}`;
+    };
+    const rawUrlLength = urlFor(raw).length;
+    let best = raw;
+    let tolerance = 0;
+    if (rawUrlLength > budget) {
+      // Smallest tolerance (to 0.1 m) that fits. Larger tolerance never adds points.
+      let lo = 0;
+      let hi = 1;
+      while (urlFor(simplifyPath(raw, hi)).length > budget && hi < 50_000) hi *= 2;
+      best = simplifyPath(raw, hi);
+      tolerance = hi;
+      while (hi - lo > 0.1) {
+        const mid = (lo + hi) / 2;
+        const candidate = simplifyPath(raw, mid);
+        if (urlFor(candidate).length <= budget) {
+          hi = mid;
+          best = candidate;
+          tolerance = mid;
+        } else {
+          lo = mid;
+        }
       }
     }
-  }
-  const url = urlFor(best);
-  if (url.length > MAX_STATIC_URL_LENGTH) return null;
-  return { url, pointsBefore: path.length, pointsAfter: best.length, toleranceMetres: tolerance };
+    const url = urlFor(best);
+    if (url.length > budget) return null;
+    return { url, pointsBefore: path.length, pointsAfter: best.length, toleranceMetres: tolerance, rawUrlLength, pins: pins.length, variant };
+  };
+
+  const requests = [
+    build('full', pinsFor(5, false), MAX_STATIC_URL_LENGTH),
+    build('compact', pinsFor(4, false), COMPACT_URL_LENGTH),
+    build('ends', pinsFor(5, true), COMPACT_URL_LENGTH),
+  ].filter((r): r is StaticMapRequest => r !== null);
+  // Drop a fallback that would send the same URL again.
+  return requests.filter((r, i) => requests.findIndex(o => o.url === r.url) === i);
+}
+
+/** The best Static Images request for the run; see buildStaticMapRequests. */
+export function buildStaticMapRequest(input: RunPlanInput, accessToken: string): StaticMapRequest | null {
+  return buildStaticMapRequests(input, accessToken)[0] ?? null;
 }
 
 /** The Static Images URL alone; see buildStaticMapRequest. */

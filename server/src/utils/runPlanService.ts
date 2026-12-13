@@ -3,7 +3,7 @@
  * "email me the plan" button, the dashboard's other-address send, the PDF
  * download, and the automatic email 24 hours before the run.
  */
-import { buildRunPlanHtml, buildRunPlanSubject, buildRunPlanText, buildStaticMapUrl, type RunPlanInput } from './runPlan.js';
+import { buildRunPlanHtml, buildRunPlanSubject, buildRunPlanText, buildStaticMapRequests, type RunPlanInput } from './runPlan.js';
 import { buildRunPlanPdf, type RunPlanPaper } from './runPlanPdf.js';
 import { sendRunPlanEmail, type SendResult } from './emailSender.js';
 
@@ -20,6 +20,7 @@ export interface PlanWaypoint {
 export interface PlanNavigationStep {
   instruction: string;
   distance: number;
+  maneuver?: { type?: string; modifier?: string; location?: [number, number] };
 }
 
 export interface RoutePlanSource {
@@ -68,27 +69,20 @@ export async function buildPlan(route: RoutePlanSource, options: { size?: RunPla
       plannedTime: wp.estimatedArrival ? clockFormat.format(new Date(wp.estimatedArrival)) : undefined,
       notes: wp.notes || undefined,
     })),
-    steps: (route.navigationSteps || []).map(step => ({ instruction: step.instruction, distance: step.distance })),
+    steps: (route.navigationSteps || []).map(step => ({
+      instruction: step.instruction,
+      distance: step.distance,
+      type: typeof step.maneuver?.type === 'string' ? step.maneuver.type : undefined,
+      modifier: typeof step.maneuver?.modifier === 'string' ? step.maneuver.modifier : undefined,
+      location: Array.isArray(step.maneuver?.location) && step.maneuver!.location.length === 2
+        ? [Number(step.maneuver!.location[0]), Number(step.maneuver!.location[1])] as [number, number]
+        : undefined,
+    })),
     geometry: route.geometry,
     shareUrl: route.shareableLink || undefined,
   };
 
-  // If the map can't be drawn the plan still goes out, with a placeholder.
-  // The URL carries the server's Mapbox token: it is fetched here and never
-  // logged, returned or sent to the browser.
-  let mapPng: Buffer | null = null;
-  const token = process.env.MAPBOX_TOKEN;
-  const mapUrl = token ? buildStaticMapUrl(input, token) : null;
-  if (mapUrl) {
-    try {
-      const response = await fetch(mapUrl);
-      if (response.ok) mapPng = Buffer.from(await response.arrayBuffer());
-      else console.warn(`[runPlan] map request failed with status ${response.status}`);
-    } catch (error) {
-      console.warn('[runPlan] map could not be fetched:', error instanceof Error ? error.name : 'unknown error');
-    }
-  }
-
+  const mapPng = await fetchRunPlanMap(input);
   const pdf = await buildRunPlanPdf(input, mapPng, { size: options.size });
   return {
     input,
@@ -98,6 +92,49 @@ export async function buildPlan(route: RoutePlanSource, options: { size?: RunPla
     html: buildRunPlanHtml(input, mapPng ? 'runmap' : null),
     text: buildRunPlanText(input),
   };
+}
+
+/** How long one Static Images request may take before the next is tried. */
+const MAP_FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * The server's Mapbox token. MAPBOX_TOKEN is the server setting; the image also
+ * carries the public token the SPA is built with (VITE_MAPBOX_TOKEN), used when
+ * the server setting is absent, so the map does not silently disappear.
+ */
+export function serverMapboxToken(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env.MAPBOX_TOKEN?.trim() || env.VITE_MAPBOX_TOKEN?.trim() || null;
+}
+
+/**
+ * The route map PNG, or null. Tries the full map, then simpler overlays if
+ * Mapbox refuses it. If no map can be drawn the plan still goes out, with a
+ * placeholder. The URL carries the server's Mapbox token: it is fetched here and
+ * never logged, returned or sent to the browser.
+ */
+export async function fetchRunPlanMap(input: RunPlanInput, env: NodeJS.ProcessEnv = process.env): Promise<Buffer | null> {
+  const token = serverMapboxToken(env);
+  if (!token) {
+    console.warn('[runPlan] no Mapbox token on the server (MAPBOX_TOKEN); the plan is printed without a map');
+    return null;
+  }
+  const requests = buildStaticMapRequests(input, token);
+  if (requests.length === 0) {
+    console.warn('[runPlan] the route has fewer than two points; the plan is printed without a map');
+    return null;
+  }
+  for (const request of requests) {
+    try {
+      const response = await fetch(request.url, { signal: AbortSignal.timeout(MAP_FETCH_TIMEOUT_MS) });
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+      console.warn(`[runPlan] ${request.variant} map request (${request.url.length} chars, ${request.pins} pins) failed with status ${response.status}`);
+      // A refused token will be refused for every request.
+      if (response.status === 401 || response.status === 403) return null;
+    } catch (error) {
+      console.warn(`[runPlan] ${request.variant} map could not be fetched:`, error instanceof Error ? error.name : 'unknown error');
+    }
+  }
+  return null;
 }
 
 /** Sends a built plan to one address, with the PDF and the inline map. */

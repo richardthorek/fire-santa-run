@@ -36,7 +36,24 @@ export function gridGeometry(blocks: number, pointsPerBlock = 40): [number, numb
   return out;
 }
 
-export function makeRunPlanInput(stopCount: number, stepCount: number, opts: { longInstructions?: boolean; notes?: boolean } = {}): RunPlanInput {
+/** Turns as Mapbox saves them: [instruction prefix, maneuver type, modifier]. */
+const TURNS: Array<[string, string, string]> = [
+  ['Turn left onto', 'turn', 'left'],
+  ['Turn right onto', 'turn', 'right'],
+  ['Continue onto', 'new name', 'straight'],
+  ['Bear left onto', 'turn', 'slight left'],
+  ['At the roundabout, take the 2nd exit onto', 'roundabout', 'straight'],
+  ['Turn sharp right onto', 'turn', 'sharp right'],
+  ['Make a U-turn and continue on', 'turn', 'uturn'],
+  ['At the roundabout, take the 1st exit onto', 'roundabout', 'left'],
+];
+const HEADINGS = ['north', 'east', 'south', 'west', 'northeast', 'southwest'];
+
+export function makeRunPlanInput(
+  stopCount: number,
+  stepCount: number,
+  opts: { longInstructions?: boolean; notes?: boolean; legacySteps?: boolean } = {},
+): RunPlanInput {
   const geometry = gridGeometry(Math.max(8, Math.round(stepCount * 0.9)));
   const stops = Array.from({ length: stopCount }, (_, i) => {
     const point = geometry[Math.min(geometry.length - 1, Math.round((i / Math.max(1, stopCount - 1)) * (geometry.length - 1)))];
@@ -50,23 +67,46 @@ export function makeRunPlanInput(stopCount: number, stepCount: number, opts: { l
       notes: opts.notes && i % 7 === 3 ? 'Gate code 4471. Park on the verge, not the driveway. Lolly bag for the twins.' : undefined,
     };
   });
-  const steps = Array.from({ length: stepCount }, (_, i) => {
-    const street = STREETS[(i * 3) % STREETS.length];
-    const base = `${MOVES[i % MOVES.length]} ${street}`;
-    const instruction = opts.longInstructions
-      ? `${base}, then keep to the left lane past the community hall and the playground while watching for children on the footpath near stop ${Math.floor(i / 3) + 1}`
-      : base;
-    // Some saved steps already carry their number; the PDF must print it once.
-    return { instruction: i % 10 === 0 ? `${i + 1}. ${instruction}` : instruction, distance: 80 + ((i * 137) % 1900) };
+  const legs = stopCount - 1;
+  // Mapbox shape: each leg is "depart", some turns, then "arrive" at the next
+  // stop. Legacy steps (and runs with too few steps) are plain turns only.
+  const shaped = !opts.legacySteps && legs > 0 && stepCount >= legs * 2;
+  const plan: Array<{ text: string; type?: string; modifier?: string; leg: number }> = [];
+  if (shaped) {
+    const base = Math.floor(stepCount / legs);
+    const extra = stepCount - base * legs;
+    for (let leg = 0; leg < legs; leg += 1) {
+      const n = base + (leg < extra ? 1 : 0);
+      const street = STREETS[(leg * 2) % STREETS.length];
+      plan.push({ text: `Head ${HEADINGS[leg % HEADINGS.length]} on ${street}`, type: 'depart', leg });
+      for (let t = 0; t < n - 2; t += 1) {
+        const [move, type, modifier] = TURNS[(leg * 3 + t) % TURNS.length];
+        plan.push({ text: `${move} ${STREETS[(leg * 3 + t + 1) % STREETS.length]}`, type, modifier, leg });
+      }
+      plan.push({ text: `Your destination is on the ${leg % 2 ? 'left' : 'right'}`, type: 'arrive', modifier: leg % 2 ? 'left' : 'right', leg });
+    }
+  } else {
+    for (let i = 0; i < stepCount; i += 1) plan.push({ text: `${MOVES[i % MOVES.length]} ${STREETS[(i * 3) % STREETS.length]}`, leg: -1 });
+  }
+  const steps = plan.map((p, i) => {
+    const instruction = opts.longInstructions && p.type !== 'arrive'
+      ? `${p.text}, then keep to the left lane past the community hall and the playground while watching for children on the footpath near stop ${Math.floor(i / 3) + 1}`
+      : p.text;
+    return {
+      // Some saved steps already carry their number; the PDF must print it once.
+      instruction: i % 10 === 0 ? `${i + 1}. ${instruction}` : instruction,
+      distance: p.type === 'arrive' ? 0 : 80 + ((i * 137) % 1900),
+      ...(p.type ? { type: p.type, modifier: p.modifier, location: p.type === 'arrive' ? stops[p.leg + 1].coordinates : undefined } : {}),
+    };
   });
   return {
-    name: '2026 Bungendore Santa Run',
+    name: 'Christmas Eve - Bungendore',
     brigadeName: 'Bungendore Rural Fire Brigade',
     date: 'Saturday 19 December 2026',
     startTime: '5:30 pm',
     timeZoneLabel: 'Sydney time',
     timeZone: 'Australia/Sydney',
-    distanceMetres: 23_400,
+    distanceMetres: 24_500,
     durationSeconds: 3 * 3600 + 10 * 60,
     stops,
     geometry: { coordinates: geometry },
