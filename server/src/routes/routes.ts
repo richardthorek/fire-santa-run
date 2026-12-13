@@ -7,6 +7,8 @@ import { guardTextContent } from '../utils/moderation.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
 import { fromChunkedProps, toChunkedProps } from '../utils/chunkedJson.js';
 import { buildPlan, sendPlan, isPlausibleEmail } from '../utils/runPlanService.js';
+import { buildPosterPdf, buildQrPng } from '../utils/posterPdf.js';
+import { zonedDateTimeToEpoch } from '../utils/zonedTime.js';
 import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
 import { consumeRateLimit, type RateLimitOptions } from '../utils/rateLimit.js';
@@ -20,6 +22,9 @@ import { findRouteEntityById, needsScan, rememberRouteLocation } from '../utils/
 const ANON_ROUTE_SCAN_LIMIT: RateLimitOptions = { name: 'route-lookup-scan', limit: 20, windowMs: 60_000 };
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
+const BRIGADES_TABLE = isDevMode ? 'devbrigades' : 'brigades';
+const APP_BASE_URL = process.env.APP_BASE_URL || 'https://santa.stationkit.com.au';
+const DEFAULT_ROUTE_TIME_ZONE = 'Australia/Sydney';
 
 function escapeODataValue(value: string): string {
   return value.replace(/'/g, "''");
@@ -512,6 +517,53 @@ routesRouter.post('/:id/run-plan-email', async (c) => {
   } catch (error: unknown) {
     console.error('Error sending run plan email:', error);
     return c.json({ error: 'Failed to send run plan email', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
+  }
+});
+
+/** The printable "Santa is coming!" poster as a PDF, for the brigade to print. */
+routesRouter.get('/:id/poster.pdf', async (c) => {
+  try {
+    const authResult = await validateToken(c.req.raw);
+    if (!authResult.authenticated) return c.json({ error: 'Unauthorized', message: authResult.error || 'Authentication required' }, 401);
+
+    const brigadeId = c.req.query('brigadeId');
+    if (!brigadeId) return c.json({ error: 'Missing required query: brigadeId' }, 400);
+    const permissionCheck = checkBrigadeAccess(authResult, brigadeId, 'manage_routes');
+    if (!permissionCheck.authorized) return c.json({ error: 'Forbidden', message: permissionCheck.error || 'Insufficient permissions' }, 403);
+
+    const client = await getTableClient(ROUTES_TABLE);
+    const route = entityToRoute(await client.getEntity(brigadeId, c.req.param('id')));
+    const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(brigadeId, brigadeId).catch(() => null) as any;
+    const zone = route.timeZone || DEFAULT_ROUTE_TIME_ZONE;
+    const start = zonedDateTimeToEpoch(route.date, route.startTime, zone);
+    const dayLabel = Number.isNaN(start) ? route.date : new Date(start).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone });
+    const timeLabel = Number.isNaN(start) ? route.startTime : new Date(start).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: zone });
+    const shareUrl = route.shareableLink || `${APP_BASE_URL}/track/${route.id}`;
+    const pdf = await buildPosterPdf({
+      brigadeName: brigadeEntity?.name || 'Fire Brigade',
+      brigadeLocation: brigadeEntity?.location || undefined,
+      routeName: route.name || 'Santa run',
+      dayLabel,
+      timeLabel,
+      zoneLabel: zone.split('/').pop()?.replace(/_/g, ' ') ?? zone,
+      shareUrl,
+      stops: (route.waypoints || []).map((wp: any, index: number) => ({
+        name: wp.name || `Stop ${index + 1}`,
+        plannedTime: wp.estimatedArrival ? new Date(wp.estimatedArrival).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: zone }) : undefined,
+      })),
+    }, await buildQrPng(shareUrl));
+    const filename = `${(route.name || 'poster').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'poster'}-poster.pdf`;
+    return new Response(new Uint8Array(pdf), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  } catch (error: unknown) {
+    console.error('Error building poster PDF:', error);
+    return c.json({ error: 'Failed to build poster PDF', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
 });
 

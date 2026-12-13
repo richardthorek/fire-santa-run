@@ -13,6 +13,32 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { storageAdapter } from '../storage';
+import { getApiAuthHeaders } from '../auth/apiToken';
+import { useDialog } from '../components/ui/dialogContext';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+
+/** Downloads the poster as a server-built A4 PDF, with the sign-in header. */
+async function downloadPosterPdf(routeId: string, brigadeId: string, routeName: string): Promise<string | null> {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/routes/${encodeURIComponent(routeId)}/poster.pdf?brigadeId=${encodeURIComponent(brigadeId)}`,
+      { headers: await getApiAuthHeaders() },
+    );
+    if (!response.ok) return 'The poster PDF could not be made. Sign in as the brigade and try again.';
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${routeName || 'poster'}-poster.pdf`.replace(/[^A-Za-z0-9 ._-]+/g, '');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return null;
+  } catch {
+    return 'The poster PDF could not be made. Check your connection and try again.';
+  }
+}
 // Direct import: the components barrel drags mapbox-gl into this page's chunk.
 import { SEO } from '../components/SEO';
 import { safeImageSrc } from '../utils/publicBrigade';
@@ -28,6 +54,7 @@ export function RoutePosterPage() {
   const [route, setRoute] = useState<Route | null>(null);
   const [brigade, setBrigade] = useState<Brigade | null>(null);
   const [loading, setLoading] = useState(true);
+  const dialog = useDialog();
 
   useEffect(() => {
     let cancelled = false;
@@ -104,7 +131,10 @@ export function RoutePosterPage() {
         </Link>
         <button
           type="button"
-          onClick={() => window.print()}
+          onClick={async () => {
+            const problem = await downloadPosterPdf(route.id, route.brigadeId, route.name);
+            if (problem) await dialog.alert(problem);
+          }}
           style={{
             padding: '0.7rem 1.5rem',
             background: 'var(--santa-red)',
@@ -117,7 +147,7 @@ export function RoutePosterPage() {
             boxShadow: '0 4px 12px rgba(211, 47, 47, 0.3)',
           }}
         >
-          🖨️ Print poster
+          🖨️ Download poster PDF
         </button>
       </div>
 
