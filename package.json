@@ -80,5 +80,11 @@
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "vitest-axe": "^0.1.0"
+  },
+  "overrides": {
+    "@opentelemetry/instrumentation-http": "~0.222.0",
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8",
+    "uuid": "^11.1.1"
   }
 }
