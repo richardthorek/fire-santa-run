@@ -452,12 +452,14 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
         const x = left + p.x;
         if (j > 0) {
           doc.fillColor(MUTED).font('Helvetica').fontSize(m.nameSize)
-            .text('   ·   ', x - m.sepW, cy - capMid * m.nameSize, { width: m.sepW, lineBreak: false });
+            .text('·', x - (m.sepW + widthOf('·', 'Helvetica', m.nameSize)) / 2, cy - capMid * m.nameSize, { lineBreak: false });
         }
         doc.roundedRect(x, cy - m.badgeH / 2, p.badgeW, m.badgeH, m.badgeH / 2).fill(badgeFill);
         doc.fillColor(numColour).font('Helvetica-Bold').fontSize(m.numSize)
-          .text(p.num, x, cy - capMid * m.numSize, { width: p.badgeW, align: 'center', lineBreak: false });
-        const textOpts = p.height > m.lineH ? { width: p.wrapW } : { width: p.addrW + 1, lineBreak: false };
+          .text(p.num, x + (p.badgeW - widthOf(p.num, 'Helvetica-Bold', m.numSize)) / 2, cy - capMid * m.numSize, { lineBreak: false });        // PDFKit wraps whenever a width is given, even with lineBreak: false, and its wrapper can
+        // break a string that widthOf says fits. A piece measured as one line is drawn with no
+        // width, so it can never wrap into the row below; only pieces laid out as wrapped get one.
+        const textOpts = p.height > m.lineH ? { width: p.wrapW } : { lineBreak: false };
         doc.fillColor(INK).font('Helvetica').fontSize(m.nameSize).text(p.name, x + p.addrX, cy - capMid * m.nameSize, textOpts);
       });
       ly += line.height;
