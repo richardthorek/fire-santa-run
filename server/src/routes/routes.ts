@@ -6,7 +6,7 @@ import { PUBLIC_ROUTE_STATUSES } from '../utils/routeVisibility.js';
 import { guardTextContent } from '../utils/moderation.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
 import { fromChunkedProps, toChunkedProps } from '../utils/chunkedJson.js';
-import { buildPlan, sendPlan, isPlausibleEmail } from '../utils/runPlanService.js';
+import { buildPlan, sendPlan, isPlausibleEmail, fetchRouteBaseMap, planInputFromRoute } from '../utils/runPlanService.js';
 import { buildPosterPdf, buildQrPng, loadPosterLogo } from '../utils/posterPdf.js';
 import { zonedDateTimeToEpoch } from '../utils/zonedTime.js';
 import { formatClockWithZone, isKnownTimeZone, resolveRouteTimeZone, shortTimeZoneName, timeZoneForRouteStart } from '../utils/timeZone.js';
@@ -28,6 +28,13 @@ const APP_BASE_URL = process.env.APP_BASE_URL || 'https://santa.stationkit.com.a
 
 function escapeODataValue(value: string): string {
   return value.replace(/'/g, "''");
+}
+
+/** A [lng, lat] pair of finite numbers, else undefined. */
+function validLngLat(value: unknown): [number, number] | undefined {
+  return Array.isArray(value) && value.length === 2 && value.every(n => typeof n === 'number' && Number.isFinite(n))
+    ? [value[0], value[1]]
+    : undefined;
 }
 
 function entityToRoute(entity: any) {
@@ -529,6 +536,9 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
     const dayLabel = Number.isNaN(start) ? route.date : new Date(start).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone });
     const timeLabel = Number.isNaN(start) ? route.startTime : formatClockWithZone(start, zone);
     const shareUrl = route.shareableLink || `${APP_BASE_URL}/track/${route.id}`;
+    // The map page: stops, line and turn arrows over a plain base map. No map, no page.
+    const planned = planInputFromRoute({ ...(route as any), waypoints: route.waypoints || [] });
+    const map = await fetchRouteBaseMap(planned);
     const pdf = await buildPosterPdf({
       brigadeName: brigadeEntity?.name || 'Fire Brigade',
       brigadeLocation: brigadeEntity?.location || undefined,
@@ -544,7 +554,11 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
       stops: (route.waypoints || []).map((wp: any, index: number) => ({
         name: wp.name || `Stop ${index + 1}`,
         arrival: wp.estimatedArrival ? new Date(wp.estimatedArrival).getTime() : undefined,
+        coordinates: validLngLat(planned.stops[index]?.coordinates),
       })),
+      map,
+      geometry: planned.geometry?.coordinates,
+      steps: planned.steps,
     }, await buildQrPng(shareUrl), c.req.query('size') === 'A4' ? 'A4' : 'A3');
     const filename = `${(route.name || 'poster').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'poster'}-poster.pdf`;
     return new Response(new Uint8Array(pdf), {
@@ -580,7 +594,7 @@ routesRouter.get('/:id/run-plan.pdf', async (c) => {
     const route = entityToRoute(await client.getEntity(brigadeId, c.req.param('id')));
     const size = (c.req.query('size') || '').toUpperCase() === 'A4' ? 'A4' : 'A3';
     const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(brigadeId, brigadeId).catch(() => null) as any;
-    const plan = await buildPlan({ ...(route as any), brigadeName: brigadeEntity?.name || undefined }, { size });
+    const plan = await buildPlan({ ...(route as any), brigadeName: brigadeEntity?.name || undefined }, { size, email: false });
     const filename = `${(route.name || 'run').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'run'}-run-plan-${size}.pdf`;
     return new Response(new Uint8Array(plan.pdf), {
       status: 200,

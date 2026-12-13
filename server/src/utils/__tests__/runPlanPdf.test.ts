@@ -5,7 +5,11 @@ import {
   buildPlanRows, buildRunPlanPdf, cleanInstruction, emphasiseInstruction, maneuverIcon, shortArrival,
   RUN_PLAN_A3_SIZES, type RunPlanTrace,
 } from '../runPlanPdf.js';
-import { buildStaticMapRequest, buildStaticMapRequests, buildStaticMapUrl, simplifyPath, MAX_STATIC_URL_LENGTH } from '../runPlan.js';
+import {
+  buildBaseMapRequest, buildStaticMapRequest, buildStaticMapRequests, buildStaticMapUrl, routeMapPoints, simplifyPath, MAX_STATIC_URL_LENGTH,
+  type RunPlanInput,
+} from '../runPlan.js';
+import type { RouteMapImage } from '../routeMapDrawing.js';
 import { fetchRunPlanMap, serverMapboxToken } from '../runPlanService.js';
 import { makeRunPlanInput } from './runPlanFixtures.js';
 
@@ -37,6 +41,11 @@ function pdfText(pdf: Buffer): string {
 /** A 1x1 PNG, standing in for the Mapbox image. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
+/** The run with a stand-in base map at the view the server would ask Mapbox for. */
+function withMap(input: RunPlanInput): [RunPlanInput, RouteMapImage] {
+  return [input, { image: PNG, view: buildBaseMapRequest(routeMapPoints(input), 'pk.test-token')!.view }];
+}
+
 function checkLayout(trace: RunPlanTrace, stops: number, steps: number) {
   const inside = trace.items.filter(i => i.kind !== 'footer');
   for (const item of inside) {
@@ -55,7 +64,7 @@ function checkLayout(trace: RunPlanTrace, stops: number, steps: number) {
 describe('buildRunPlanPdf', () => {
   it('prints a short run on A3: map page, then stops and directions', async () => {
     const trace = {} as RunPlanTrace;
-    const pdf = await buildRunPlanPdf(makeRunPlanInput(5, 8), PNG, { trace });
+    const pdf = await buildRunPlanPdf(...withMap(makeRunPlanInput(5, 8)), { trace });
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(mediaBox(pdf).map(Math.round)).toEqual([0, 0, 842, 1191]);
     expect(pageCount(pdf)).toBe(2);
@@ -68,7 +77,7 @@ describe('buildRunPlanPdf', () => {
   it('keeps all 40 stops and 158 steps, none split, with a wide notes column', async () => {
     const trace = {} as RunPlanTrace;
     const input = makeRunPlanInput(40, 158, { notes: true });
-    const pdf = await buildRunPlanPdf(input, PNG, { trace });
+    const pdf = await buildRunPlanPdf(...withMap(input), { trace });
     checkLayout(trace, 40, 158);
     const text = pdfText(pdf);
     expect(text).toContain(`1 / ${trace.pages}`);
@@ -79,7 +88,7 @@ describe('buildRunPlanPdf', () => {
 
   it('keeps 60 stops with long instructions on the sheet', async () => {
     const trace = {} as RunPlanTrace;
-    await buildRunPlanPdf(makeRunPlanInput(60, 158, { longInstructions: true }), PNG, { trace });
+    await buildRunPlanPdf(...withMap(makeRunPlanInput(60, 158, { longInstructions: true })), { trace });
     checkLayout(trace, 60, 158);
   });
 
@@ -87,8 +96,8 @@ describe('buildRunPlanPdf', () => {
     const a3 = {} as RunPlanTrace;
     const a4 = {} as RunPlanTrace;
     const input = makeRunPlanInput(40, 158);
-    await buildRunPlanPdf(input, PNG, { trace: a3 });
-    const pdf = await buildRunPlanPdf(input, PNG, { size: 'A4', trace: a4 });
+    await buildRunPlanPdf(...withMap(input), { trace: a3 });
+    const pdf = await buildRunPlanPdf(...withMap(input), { size: 'A4', trace: a4 });
     expect(mediaBox(pdf).map(Math.round)).toEqual([0, 0, 595, 842]);
     expect(a4.pages).toBe(a3.pages);
     checkLayout(a4, 40, 158);
@@ -103,7 +112,7 @@ describe('buildRunPlanPdf', () => {
 
   it('prints the 40-stop Bungendore run on 6 A3 pages, with no PDFKit page breaks', async () => {
     const trace = {} as RunPlanTrace;
-    const pdf = await buildRunPlanPdf(makeRunPlanInput(40, 158, { notes: true }), PNG, { trace });
+    const pdf = await buildRunPlanPdf(...withMap(makeRunPlanInput(40, 158, { notes: true })), { trace });
     expect(trace.pages).toBe(6);
     // A page PDFKit started on its own would not be in the trace.
     expect(pageCount(pdf)).toBe(trace.pages);
@@ -113,7 +122,7 @@ describe('buildRunPlanPdf', () => {
   it('merges the stops into the directions as highlighted rows with notes lines', async () => {
     const trace = {} as RunPlanTrace;
     const input = makeRunPlanInput(40, 158, { notes: true });
-    const pdf = await buildRunPlanPdf(input, PNG, { trace });
+    const pdf = await buildRunPlanPdf(...withMap(input), { trace });
     const text = pdfText(pdf);
     // No separate stops table.
     expect(text).not.toContain('Stop and address');
@@ -137,7 +146,7 @@ describe('buildRunPlanPdf', () => {
 
   it('draws a direction icon for every step', async () => {
     const trace = {} as RunPlanTrace;
-    await buildRunPlanPdf(makeRunPlanInput(40, 158), PNG, { trace });
+    await buildRunPlanPdf(...withMap(makeRunPlanInput(40, 158)), { trace });
     const icons = trace.items.filter(i => i.kind === 'step').map(i => i.icon);
     expect(icons).toHaveLength(158);
     expect(icons.every(Boolean)).toBe(true);
@@ -154,7 +163,7 @@ describe('buildRunPlanPdf', () => {
   it('still prints every stop when the saved steps have no arrivals', async () => {
     const trace = {} as RunPlanTrace;
     const input = makeRunPlanInput(12, 30, { legacySteps: true });
-    await buildRunPlanPdf(input, PNG, { trace });
+    await buildRunPlanPdf(...withMap(input), { trace });
     checkLayout(trace, 12, 30);
   });
 

@@ -4,8 +4,9 @@
  * the same layout scaled down uniformly (x 1/sqrt 2), as the poster does.
  *
  *  - Page 1: a title strip (run, brigade, date and start, stops, distance,
- *    duration) and the route map filling the rest of the page. The map's
- *    numbered pins match the stop numbers in the directions.
+ *    duration) and the route map filling the rest of the page. The route
+ *    line, the numbered pins (matching the stop numbers in the directions) and
+ *    a turn arrow at each maneuver are drawn over a plain Mapbox base map.
  *  - Then turn by turn in two columns, read down each column. Every step has a
  *    drawn direction icon, the instruction in large bold type ("TURN RIGHT onto
  *    Hopkins Street") and the distance to the next instruction beneath it.
@@ -19,15 +20,19 @@
  */
 import PDFDocument from 'pdfkit';
 import type { PlanStep, RunPlanInput } from './runPlan.js';
+import { drawRouteMap, type RouteMapImage } from './routeMapDrawing.js';
+import { drawSantaHat } from './posterPdf.js';
 
 export type RunPlanPaper = 'A3' | 'A4';
 
 /** One placed block, recorded when a trace is asked for (tests and print checks). */
 export interface RunPlanTraceItem {
-  kind: 'map' | 'map-placeholder' | 'title' | 'stop' | 'steps-heading' | 'step' | 'footer';
+  kind: 'map' | 'map-placeholder' | 'map-arrow' | 'title' | 'stop' | 'steps-heading' | 'step' | 'footer';
   index?: number;
   /** For a step: the drawn icon. */
   icon?: ManeuverIconKind;
+  /** For a map arrow: the unit vector its head points along (page coordinates, y down). */
+  dir?: [number, number];
   page: number;
   x: number;
   y: number;
@@ -43,6 +48,8 @@ export interface RunPlanTrace {
   contentBottom: number;
   pages: number;
   items: RunPlanTraceItem[];
+  /** Turn arrows left off the map because they would cover a pin or another arrow. */
+  skippedArrows?: number;
 }
 
 export interface RunPlanPdfOptions {
@@ -63,6 +70,12 @@ const GREEN = '#1E7A4C';
 const START_FILL = '#E3F2EA';
 const PIN_RED = '#D8232A';
 const PIN_GREEN = '#1E9E62';
+const PALE_RED = '#FDF1F1';
+/** The route line colour, as on the email map. */
+const ROUTE_VIOLET = '#7C3AED';
+/** Map pin height and turn-arrow length at A3, in points. The arrow is 15.6 pt on A4. */
+export const MAP_PIN_A3 = 20;
+export const MAP_ARROW_A3 = 22;
 
 /** Sizes at A3, in points. Every one is multiplied by the paper scale. */
 export const RUN_PLAN_A3_SIZES = {
@@ -250,7 +263,7 @@ export function buildPlanRows(input: Pick<RunPlanInput, 'stops' | 'steps'>): Pla
 
 // ---------------------------------------------------------------------------
 
-export async function buildRunPlanPdf(input: RunPlanInput, mapImage: Buffer | null, options: RunPlanPdfOptions = {}): Promise<Buffer> {
+export async function buildRunPlanPdf(input: RunPlanInput, map: RouteMapImage | null, options: RunPlanPdfOptions = {}): Promise<Buffer> {
   const paper: RunPlanPaper = options.size === 'A4' ? 'A4' : 'A3';
   const k = paper === 'A4' ? Math.SQRT1_2 : 1;
   const S = Object.fromEntries(Object.entries(RUN_PLAN_A3_SIZES).map(([key, value]) => [key, value * k])) as typeof RUN_PLAN_A3_SIZES;
@@ -298,7 +311,6 @@ export async function buildRunPlanPdf(input: RunPlanInput, mapImage: Buffer | nu
     input.distanceMetres ? `${(input.distanceMetres / 1000).toFixed(1)} km` : null,
     formatDuration(input.durationSeconds) ? `about ${formatDuration(input.durationSeconds)}` : null,
     `${input.steps.length} turn-by-turn steps`,
-    input.stops.length > 60 ? 'map shows stops 1 to 60' : null,
   ].filter(Boolean).join('  ·  ');
   doc.fillColor(MUTED).font('Helvetica').fontSize(S.statsFont)
     .text(stats, left, y, { width: usable, height: S.statsFont * 1.3, ellipsis: true, lineBreak: false });
@@ -308,27 +320,6 @@ export async function buildRunPlanPdf(input: RunPlanInput, mapImage: Buffer | nu
   y += 8 * k;
 
   const mapBox = { x: left, y, width: usable, height: contentBottom - y };
-  let mapDrawn = false;
-  if (mapImage) {
-    try {
-      doc.image(mapImage, mapBox.x, mapBox.y, { fit: [mapBox.width, mapBox.height], align: 'center', valign: 'center' });
-      mapDrawn = true;
-      record({ kind: 'map', ...mapBox });
-    } catch (error) {
-      console.warn('[runPlan] map image could not be placed:', error instanceof Error ? error.message : error);
-    }
-  }
-  if (!mapDrawn) {
-    doc.rect(mapBox.x, mapBox.y, mapBox.width, mapBox.height).fillColor('#F3F4F6').fill();
-    doc.rect(mapBox.x, mapBox.y, mapBox.width, mapBox.height).lineWidth(1 * k).strokeColor(RULE).stroke();
-    const mid = mapBox.y + mapBox.height / 2;
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(24 * k)
-      .text('Map not available', mapBox.x, mid - 40 * k, { width: mapBox.width, align: 'center', lineBreak: false });
-    doc.fillColor(MUTED).font('Helvetica').fontSize(13 * k)
-      .text('The route map could not be drawn for this plan. The stops and turn-by-turn directions on the next pages are complete.',
-        mapBox.x + 60 * k, mid, { width: mapBox.width - 120 * k, align: 'center' });
-    record({ kind: 'map-placeholder', ...mapBox });
-  }
 
   // ---- Drawing helpers ----
   const arrowLine = (pts: Pt[], x: number, yTop: number, s: number, colour: string) => {
@@ -427,6 +418,56 @@ export async function buildRunPlanPdf(input: RunPlanInput, mapImage: Buffer | nu
     doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(f)
       .text(label, cx - r, cy - f * 0.36, { width: r * 2, align: 'center', lineBreak: false });
   };
+
+  // ---- Page 1: the map, with the route, turn arrows and stop pins drawn over it ----
+  const pinSize = MAP_PIN_A3 * k;
+  let mapDrawn = false;
+  if (map) {
+    try {
+      const drawn = drawRouteMap(doc, {
+        map,
+        box: mapBox,
+        geometry: input.geometry?.coordinates ?? [],
+        steps: input.steps,
+        pins: input.stops.map((stop, i) => ({ number: i + 1, lngLat: stop.coordinates })),
+        lineColour: ROUTE_VIOLET,
+        lineWidth: 4 * k,
+        arrowSize: MAP_ARROW_A3 * k,
+        arrowColour: INK,
+        pinFootprint: ([px, py]) => ({ cx: px, cy: py - pinSize * 0.62, r: pinSize * 0.6 }),
+        drawPin: (pin, [px, py]) => drawPin(pin.number, px - pinSize / 2, py - pinSize * 1.12, pinSize, pin.number === 1 ? PIN_GREEN : PIN_RED),
+      });
+      mapDrawn = true;
+      record({ kind: 'map', ...drawn.placed });
+      for (const a of drawn.arrows) {
+        const xs = [...a.shaft.map(p => p[0]), a.tip[0]];
+        const ys = [...a.shaft.map(p => p[1]), a.tip[1]];
+        record({
+          kind: 'map-arrow', index: a.stepIndex,
+          x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys),
+          dir: a.dir,
+        });
+      }
+      if (trace) trace.skippedArrows = drawn.skippedArrows;
+    } catch (error) {
+      console.warn('[runPlan] map image could not be placed:', error instanceof Error ? error.message : error);
+    }
+  }
+  if (!mapDrawn) {
+    // Styled as the poster's boxes: a rounded frame in the accent, a faint tint, the drawn hat.
+    const inset = 1.5 * k;
+    doc.roundedRect(mapBox.x + inset, mapBox.y + inset, mapBox.width - inset * 2, mapBox.height - inset * 2, 16 * k)
+      .lineWidth(3 * k).fillAndStroke(PALE_RED, RED);
+    const mid = mapBox.y + mapBox.height / 2;
+    const hatH = 56 * k;
+    drawSantaHat(doc, mapBox.x + mapBox.width / 2, mid - 60 * k - hatH, hatH);
+    doc.fillColor(RED).font('Helvetica-Bold').fontSize(30 * k)
+      .text('Map not available', mapBox.x, mid - 44 * k, { width: mapBox.width, align: 'center', lineBreak: false });
+    doc.fillColor(MUTED).font('Helvetica').fontSize(14 * k)
+      .text('The route map could not be drawn for this plan. The stops and turn-by-turn directions on the next pages are complete.',
+        mapBox.x + 80 * k, mid + 2 * k, { width: mapBox.width - 160 * k, align: 'center' });
+    record({ kind: 'map-placeholder', ...mapBox });
+  }
 
   // ---- Turn by turn, in two columns ----
   const columns = 2;

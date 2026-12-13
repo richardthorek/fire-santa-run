@@ -3,6 +3,7 @@
  * then the turn-by-turn directions and the stops with their planned times.
  * Pure builders only; sending lives in emailSender.ts.
  */
+import { fitMapView, type MapView } from './mapProjection.js';
 
 /** Encoded-polyline precision Mapbox's Static Images API expects. */
 const POLYLINE_PRECISION = 1e5;
@@ -238,6 +239,36 @@ export function buildStaticMapRequests(input: RunPlanInput, accessToken: string)
   ].filter((r): r is StaticMapRequest => r !== null);
   // Drop a fallback that would send the same URL again.
   return requests.filter((r, i) => requests.findIndex(o => o.url === r.url) === i);
+}
+
+/**
+ * Padding (logical px) around the route on the printed base map. Wider than the
+ * email map's, so a pin drawn above its stop and an arrow at the edge still fit.
+ */
+export const BASE_MAP_PADDING = 64;
+
+/** Every point a printed map must show: the route line and all the stops. */
+export function routeMapPoints(input: Pick<RunPlanInput, 'stops' | 'geometry'>): [number, number][] {
+  return [...(input.geometry?.coordinates ?? []), ...input.stops.map(s => s.coordinates)];
+}
+
+export interface BaseMapRequest {
+  url: string;
+  view: MapView;
+}
+
+/**
+ * The printed PDFs' base map: streets only, no overlay, at an explicit centre
+ * and zoom that fit the whole route (see fitMapView), so the route, pins and
+ * turn arrows can be drawn over it as vector shapes in exactly the right place.
+ * The URL carries the token: build and fetch it on the server only, never log it.
+ */
+export function buildBaseMapRequest(points: [number, number][], accessToken: string): BaseMapRequest | null {
+  const view = fitMapView(points, MAP_IMAGE_SIZE, BASE_MAP_PADDING, 2);
+  if (!view) return null;
+  const { width, height } = MAP_IMAGE_SIZE;
+  const url = `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${view.centre[0]},${view.centre[1]},${view.zoom},0/${width}x${height}@2x?access_token=${encodeURIComponent(accessToken)}`;
+  return url.length <= MAX_STATIC_URL_LENGTH ? { url, view } : null;
 }
 
 /** The best Static Images request for the run; see buildStaticMapRequests. */
