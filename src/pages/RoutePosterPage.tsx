@@ -242,6 +242,14 @@ export function RoutePosterPage() {
           @media print {
             @page { size: A4 portrait; margin: 0; }
             body { background: white !important; }
+            /* The global html/body rules make body a viewport-height scroll
+               box, so print only captured the visible window. Let the whole
+               document flow onto the printed pages. */
+            html, body, #root {
+              height: auto !important;
+              min-height: 0 !important;
+              overflow: visible !important;
+            }
             .poster-toolbar { display: none !important; }
             .poster-sheet {
               box-shadow: none !important;
