@@ -170,10 +170,7 @@ export interface ViewerPinsMessage {
   type: 'viewer-pins';
   routeId: string;
   cells: { lng: number; lat: number; count: number }[];
-  /**
-   * Navigator: total opt-in viewers currently sharing a waiting spot.
-   * Public viewers: the sum of the cells above (groups under 3 are never revealed).
-   */
+  /** Total opt-in viewers currently sharing a waiting spot. */
   total: number;
   timestamp: number;
 }

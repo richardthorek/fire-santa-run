@@ -107,6 +107,8 @@ describe('addOrUpdateWaitingSpots', () => {
       getSource: vi.fn((id: string) => sources.get(id)),
       addSource: vi.fn((id: string) => sources.set(id, { setData: vi.fn() })),
       addLayer: vi.fn((layer: { id: string; type: string }) => layers.push(layer)),
+      getLayer: vi.fn((id: string) => layers.find(l => l.id === id)),
+      moveLayer: vi.fn(),
     };
     return { map: map as unknown as MapboxMap, raw: map, sources, layers };
   }
@@ -129,5 +131,6 @@ describe('addOrUpdateWaitingSpots', () => {
     addOrUpdateWaitingSpots(map, [], route);
     expect(raw.addSource).toHaveBeenCalledTimes(1);
     expect(sources.get(WAITING_SPOTS_SOURCE_ID)!.setData).toHaveBeenCalledWith({ type: 'FeatureCollection', features: [] });
+    expect(raw.moveLayer).toHaveBeenCalledWith(WAITING_SPOTS_SYMBOL_LAYER_ID);
   });
 });

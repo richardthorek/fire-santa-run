@@ -1,6 +1,7 @@
 /**
- * "Families waiting here" markers, shared by the driver's NavigationMap and
- * the public tracking map so both look and behave the same.
+ * "Families waiting here" markers, shared by the signed-in maps (the driver's
+ * NavigationMap and the route overview's MapView) so both look and behave the
+ * same. Never used on the public tracking page.
  *
  * Input is the server's coarsened, k-anonymous cells (count >= 3 per ~110 m
  * square). Each cell is snapped to the nearest point on the route line, so the
@@ -142,6 +143,9 @@ export function addOrUpdateWaitingSpots(map: MapboxMap, cells: WaitingCell[], ro
   const existing = map.getSource(WAITING_SPOTS_SOURCE_ID) as GeoJSONSource | undefined;
   if (existing) {
     existing.setData(data);
+    // Keep the markers above route layers that were redrawn since.
+    if (map.getLayer(WAITING_SPOTS_CIRCLE_LAYER_ID)) map.moveLayer(WAITING_SPOTS_CIRCLE_LAYER_ID);
+    if (map.getLayer(WAITING_SPOTS_SYMBOL_LAYER_ID)) map.moveLayer(WAITING_SPOTS_SYMBOL_LAYER_ID);
     return;
   }
 
