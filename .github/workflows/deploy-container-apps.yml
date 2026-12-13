@@ -428,6 +428,10 @@ jobs:
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
           REALTIME_WS_SECRET: ${{ secrets.REALTIME_WS_SECRET }}
           RUN_PLAN_JOB_TOKEN: ${{ secrets.RUN_PLAN_JOB_TOKEN }}
+          # Public origin for generated links (track URL, QR codes, poster).
+          # Without this, dev derives APP_BASE_URL from the Container App FQDN
+          # on every deploy and undoes the custom-domain link.
+          APP_ORIGIN: https://santa.stationkit.com.au
         run: |
           echo "🔐 Seeding secrets to Container App..."
 
