@@ -21,12 +21,14 @@
     "applicationinsights": "^3.17.1",
     "hono": "^5.0.1",
     "pdfkit": "^0.21.0",
+    "qrcode": "^1.5.4",
     "web-push": "^4.0.0",
     "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "^1.5.6",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "rimraf": "^6.1.4",
