@@ -3,9 +3,9 @@
  * The driving panel under the map: turn-by-turn directions for the current
  * leg, the next destination, and the Done / Skip buttons.
  *
- * Night theme: the navigator is used in a truck cab after dark, so the panel
- * uses dark surfaces with light, high-contrast text (local styles below, not
- * the app-wide colour tokens).
+ * Follows the device's light or dark setting (see navigatorTheme). Dark is
+ * the truck-cab night theme: dark surfaces with light, high-contrast text
+ * (the --nav-* tokens, not the app-wide colour tokens).
  */
 
 import type { Waypoint } from '../types';
@@ -13,7 +13,7 @@ import { formatDistance } from '../utils/mapbox';
 import { ARRIVAL_HINT, stopDisplayName } from '../utils/navigation';
 import { TOUCH_TARGET } from '../utils/constants';
 import { ManeuverIcon } from './ManeuverIcon';
-import { NIGHT } from './navigatorTheme';
+import { NAV } from './navigatorTheme';
 
 
 /** Height of the Done and Skip buttons: a large thumb target (>= 44px). */
@@ -93,7 +93,7 @@ export function NavigationPanel({
   if (!nextWaypoint) {
     return (
       <div style={styles.panel}>
-        <div style={{ marginBottom: '1rem', textAlign: 'center', color: NIGHT.text }}>
+        <div style={{ marginBottom: '1rem', textAlign: 'center', color: NAV.text }}>
           <div aria-hidden="true" style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>🎉</div>
           <div style={{ fontWeight: 700 }}>All stops completed!</div>
         </div>
@@ -167,10 +167,10 @@ export function NavigationPanel({
               style={{
                 color:
                   scheduleVarianceMinutes === 0
-                    ? NIGHT.text
+                    ? NAV.text
                     : scheduleVarianceMinutes > 0
-                      ? NIGHT.accentGreen
-                      : NIGHT.accentRed,
+                      ? NAV.accentGreen
+                      : NAV.accentRed,
               }}
             >
               {scheduleVarianceMinutes === 0
@@ -179,7 +179,7 @@ export function NavigationPanel({
             </span>
           )}
           {rerouteCount > 0 && (
-            <span style={{ color: NIGHT.accentAmber }}>
+            <span style={{ color: NAV.accentAmber }}>
               {rerouteCount} reroute{rerouteCount === 1 ? '' : 's'}
             </span>
           )}
@@ -194,10 +194,10 @@ export function NavigationPanel({
       {(showViewers || showWaiting) && (
         <div data-testid="nav-panel-live-counts" style={styles.liveCounts}>
           {showViewers && (
-            <span style={{ color: NIGHT.accentGreen }}>{viewerCount} watching</span>
+            <span style={{ color: NAV.accentGreen }}>{viewerCount} watching</span>
           )}
           {showWaiting && (
-            <span style={{ color: NIGHT.accentAmber }}>{waitingCount} waiting</span>
+            <span style={{ color: NAV.accentAmber }}>{waitingCount} waiting</span>
           )}
         </div>
       )}
@@ -236,10 +236,10 @@ export function NavigationPanel({
             ...styles.doneButton,
             cursor: canCompleteWaypoint ? 'pointer' : 'not-allowed',
             background: canCompleteWaypoint
-              ? `linear-gradient(135deg, ${NIGHT.arrived} 0%, ${NIGHT.arrivedDark} 100%)`
-              : NIGHT.disabledBg,
-            color: canCompleteWaypoint ? '#FFFFFF' : NIGHT.disabledText,
-            border: canCompleteWaypoint ? '2px solid transparent' : `2px dashed ${NIGHT.border}`,
+              ? `linear-gradient(135deg, ${NAV.arrived} 0%, ${NAV.arrivedDark} 100%)`
+              : NAV.disabledBg,
+            color: canCompleteWaypoint ? '#FFFFFF' : NAV.disabledText,
+            border: canCompleteWaypoint ? '2px solid transparent' : `2px dashed ${NAV.border}`,
           }}
         >
           <span>✓ Done</span>
@@ -253,11 +253,11 @@ export function NavigationPanel({
 const styles: Record<string, React.CSSProperties> = {
   panel: {
     pointerEvents: 'auto',
-    backgroundColor: NIGHT.surface,
-    color: NIGHT.text,
+    backgroundColor: NAV.surface,
+    color: NAV.text,
     padding: '0.75rem 0.875rem calc(0.75rem + env(safe-area-inset-bottom, 0px))',
-    boxShadow: '0 -4px 16px rgba(0,0,0,0.45)',
-    borderTop: `1px solid ${NIGHT.border}`,
+    boxShadow: NAV.shadow,
+    borderTop: `1px solid ${NAV.border}`,
     borderRadius: '16px 16px 0 0',
     display: 'flex',
     flexDirection: 'column',
@@ -302,7 +302,7 @@ const styles: Record<string, React.CSSProperties> = {
   distance: {
     fontSize: '1rem',
     fontWeight: 800,
-    color: NIGHT.accentAmber,
+    color: NAV.accentAmber,
     fontVariantNumeric: 'tabular-nums',
   },
   instruction: {
@@ -317,7 +317,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   muted: {
     fontSize: '0.8125rem',
-    color: NIGHT.textMuted,
+    color: NAV.textMuted,
     fontWeight: 600,
   },
   thenRow: {
@@ -326,12 +326,12 @@ const styles: Record<string, React.CSSProperties> = {
     gap: '0.5rem',
     padding: '0.375rem 0.625rem',
     borderRadius: '10px',
-    backgroundColor: NIGHT.raised,
+    backgroundColor: NAV.raised,
     fontSize: '0.875rem',
     fontWeight: 600,
     minWidth: 0,
   },
-  thenLabel: { color: NIGHT.textMuted, fontWeight: 700, flexShrink: 0 },
+  thenLabel: { color: NAV.textMuted, fontWeight: 700, flexShrink: 0 },
   thenIcon: { display: 'flex', flexShrink: 0 },
   thenText: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   destination: {
@@ -340,12 +340,12 @@ const styles: Record<string, React.CSSProperties> = {
     gap: '0.75rem',
     padding: '0.5rem 0.75rem',
     borderRadius: '12px',
-    backgroundColor: NIGHT.raised,
-    border: `2px solid ${NIGHT.accentGreen}`,
+    backgroundColor: NAV.raised,
+    border: `2px solid ${NAV.accentGreen}`,
   },
   kicker: {
     fontSize: '0.75rem',
-    color: NIGHT.textMuted,
+    color: NAV.textMuted,
     fontWeight: 700,
     letterSpacing: '0.04em',
   },
@@ -371,8 +371,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: '0.75rem',
     padding: '0.375rem 0.375rem 0.375rem 0.875rem',
     borderRadius: '12px',
-    backgroundColor: NIGHT.raised,
-    border: `2px solid ${NIGHT.accentAmber}`,
+    backgroundColor: NAV.raised,
+    border: `2px solid ${NAV.accentAmber}`,
     fontSize: '0.9375rem',
     fontWeight: 600,
   },
@@ -384,8 +384,8 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     borderRadius: '10px',
     cursor: 'pointer',
-    backgroundColor: NIGHT.accentAmber,
-    color: '#1A1205',
+    backgroundColor: NAV.accentAmber,
+    color: NAV.onAmber,
     minHeight: TOUCH_TARGET.recommended,
   },
   actions: {
@@ -399,10 +399,10 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '0.5rem 0.75rem',
     fontSize: '1.0625rem',
     fontWeight: 800,
-    border: `2px solid ${NIGHT.border}`,
+    border: `2px solid ${NAV.border}`,
     borderRadius: '14px',
     background: 'transparent',
-    color: NIGHT.text,
+    color: NAV.text,
   },
   doneButton: {
     flex: 2,
@@ -431,7 +431,7 @@ const styles: Record<string, React.CSSProperties> = {
     rowGap: '0.25rem',
     fontSize: '0.8125rem',
     fontWeight: 700,
-    color: NIGHT.textMuted,
+    color: NAV.textMuted,
   },
   // One small line (12px) so it costs little height on a phone.
   liveCounts: {
@@ -452,7 +452,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '0 0.5rem',
     background: 'transparent',
     border: 'none',
-    color: NIGHT.text,
+    color: NAV.text,
     fontSize: '0.875rem',
     fontWeight: 800,
     textDecoration: 'underline',

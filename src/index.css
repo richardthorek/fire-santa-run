@@ -153,6 +153,76 @@ code, .mono, .slug, .route-id, .category-code {
   --shadow-lg: 0 14px 34px -12px rgba(0,0,0,.65);
 }
 
+/* =============================================================================
+ * Light theme — the public tracker when the device is set to light.
+ * The :root tokens above are the light base; this fills in the tokens that
+ * only the dark ramp defined, with values that pass 4.5:1 on white
+ * (--surface-raised) and on --paper.
+ * ============================================================================= */
+[data-theme="light"] {
+  --bg-primary:   var(--paper);
+  --bg-secondary: #EEF1F6;
+  --bg-card:      var(--neutral-100);
+  --text-primary:   var(--slate-700);  /* 15.1:1 on white */
+  --text-secondary: var(--slate-500);  /* 6.3:1 white, 5.8:1 paper */
+  --border-color:   var(--slate-300);
+  /* #6B7690 is 4.2:1 on paper; done stops and small labels need 4.5:1. */
+  --neutral-600:    #5A6478;           /* 6.0:1 white, 5.5:1 paper */
+
+  --santa-red-text:       #B01620;     /* 7.0:1 white, 6.5:1 paper */
+  --summer-gold-text:     #8A5D00;     /* 5.8:1 white, 5.3:1 paper */
+  --christmas-green-text: #0B5C3B;     /* 8.1:1 white, 7.4:1 paper */
+}
+
+/* =============================================================================
+ * Driver navigation palette. Follows the device's light or dark setting via
+ * data-nav-theme on the navigator's own container (not <html>, so the rest of
+ * the app's tokens are untouched there). Dark is the truck-cab night theme:
+ * large, high-contrast text on near-black. Light is the default.
+ * ============================================================================= */
+:root,
+[data-nav-theme="light"] {
+  --nav-surface:         rgba(255, 255, 255, 0.97);
+  --nav-overlay-surface: rgba(255, 255, 255, 0.94);
+  --nav-raised:          #F0F3F8;
+  --nav-border:          #7A859B;  /* 3.7:1 on white (UI boundary) */
+  --nav-text:            #0C1220;  /* 18.7:1 on white, 16.8:1 on raised */
+  --nav-text-muted:      #3D4759;  /* 9.4:1 on white, 8.4:1 on raised */
+  --nav-accent-green:    #0B5C3B;  /* 8.1:1 on white */
+  --nav-accent-amber:    #8A5A00;  /* 5.9:1 on white */
+  --nav-on-amber:        #FFFFFF;  /* 5.9:1 on amber */
+  --nav-accent-red:      #B01620;  /* 7.0:1 on white */
+  --nav-arrived:         #2E7D32;  /* white text 5.1:1 */
+  --nav-arrived-dark:    #1B5E20;
+  --nav-disabled-bg:     #E6EAF1;
+  --nav-disabled-text:   #1E2637;  /* 12.5:1 on disabled-bg */
+  --nav-danger:          #B01620;
+  --nav-shadow:          0 -4px 16px rgba(16, 24, 40, 0.18);
+  --nav-control-border:  rgba(12, 18, 32, 0.35);
+  --nav-control-bg:      rgba(12, 18, 32, 0.06);
+}
+
+[data-nav-theme="dark"] {
+  --nav-surface:         rgba(17, 21, 27, 0.97);
+  --nav-overlay-surface: rgba(17, 21, 27, 0.92);
+  --nav-raised:          #1F262F;
+  --nav-border:          #3A4552;
+  --nav-text:            #F5F7FA;  /* ~17:1 on surface */
+  --nav-text-muted:      #C9D1DA;  /* ~12:1 on surface */
+  --nav-accent-green:    #81C784;  /* ~9:1 on surface */
+  --nav-accent-amber:    #FFCC80;  /* ~12:1 on surface */
+  --nav-on-amber:        #1A1205;
+  --nav-accent-red:      #FF8A80;  /* ~8:1 on surface */
+  --nav-arrived:         #2E7D32;  /* white text 5.1:1 */
+  --nav-arrived-dark:    #1B5E20;
+  --nav-disabled-bg:     #2A323C;
+  --nav-disabled-text:   #E3E8EE;  /* ~11:1 on disabled-bg */
+  --nav-danger:          #FF8A80;
+  --nav-shadow:          0 -4px 16px rgba(0, 0, 0, 0.45);
+  --nav-control-border:  rgba(255, 255, 255, 0.35);
+  --nav-control-bg:      rgba(255, 255, 255, 0.12);
+}
+
 /* Full viewport support for map-based layouts */
 html,
 body {
