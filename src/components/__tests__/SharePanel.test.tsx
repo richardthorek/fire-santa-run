@@ -33,7 +33,8 @@ describe('SharePanel', () => {
     render(<SharePanel route={route} />);
     fireEvent.click(screen.getByRole('button', { name: /copy message to share/i }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Message copied!'));
-    expect(writeText.mock.calls[0][0]).toContain('(Sydney time)');
+    expect(writeText.mock.calls[0][0]).toMatch(/7:30\s?pm AEDT/i);
+    expect(writeText.mock.calls[0][0]).not.toContain('Sydney');
   });
 
   it('uses the native share sheet when available', async () => {

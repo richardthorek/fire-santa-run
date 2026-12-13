@@ -35,7 +35,8 @@ import {
   type OverflowActionId,
   type PrimaryActionId,
 } from '../utils/routeDetailActions';
-import { DEFAULT_ROUTE_TIME_ZONE, zonedDateTimeToEpoch } from '../utils/countdown';
+import { zonedDateTimeToEpoch } from '../utils/countdown';
+import { routeTimeZone as resolveRouteTimeZone } from '../utils/timeZone';
 import { primeGeolocationPermission } from '../utils/primeGeolocation';
 import { predictRouteDuration, CONFIDENCE_LABELS } from '../utils/etaPrediction';
 import { format } from 'date-fns';
@@ -118,7 +119,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
     () => dropArrowsNearStops(computeTurnArrows(route?.navigationSteps), sortedWaypoints.map((w) => w.coordinates)),
     [route?.navigationSteps, sortedWaypoints],
   );
-  const routeTimeZone = route?.timeZone ?? DEFAULT_ROUTE_TIME_ZONE;
+  const routeTimeZone = resolveRouteTimeZone(route);
   const arrivalTimes = useMemo(() => {
     const hasStart = !!route?.date && /^\d{4}-\d{2}-\d{2}$/.test(route.date) && /^\d{2}:\d{2}$/.test(route.startTime ?? '');
     const startEpoch = hasStart ? zonedDateTimeToEpoch(route!.date, route!.startTime, routeTimeZone) : null;

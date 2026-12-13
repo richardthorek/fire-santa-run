@@ -10,6 +10,7 @@
 import { getTableClient, isDevMode } from './storage.js';
 import { fromChunkedProps } from './chunkedJson.js';
 import { zonedDateTimeToEpoch } from './zonedTime.js';
+import { resolveRouteTimeZone } from './timeZone.js';
 import { buildPlan, isPlausibleEmail, sendPlan, type PlanNavigationStep, type PlanWaypoint, type RoutePlanSource } from './runPlanService.js';
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
@@ -23,7 +24,8 @@ export function isDueForAutoEmail(entity: Record<string, unknown>, now: number):
   if (entity.runPlanAutoSentAt) return false;
   const date = typeof entity.date === 'string' ? entity.date : '';
   const startTime = typeof entity.startTime === 'string' && entity.startTime ? entity.startTime : '00:00';
-  const timeZone = typeof entity.timeZone === 'string' && entity.timeZone ? entity.timeZone : 'Australia/Sydney';
+  // The run's stored zone, else its first stop's zone.
+  const timeZone = resolveRouteTimeZone({ timeZone: entity.timeZone, waypoints: fromChunkedProps<PlanWaypoint[]>(entity, 'waypoints') });
   if (!date) return false;
   const start = zonedDateTimeToEpoch(date, startTime, timeZone);
   if (Number.isNaN(start)) return false;

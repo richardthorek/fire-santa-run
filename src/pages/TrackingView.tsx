@@ -42,7 +42,8 @@ import mapboxgl from 'mapbox-gl';
 import type { LocationBroadcast, Route } from '../types';
 import type { RouteUpdateMessage } from '../types';
 import { isLocationStale, minutesSinceUpdate, isNewerBroadcast } from '../utils/trackingStatus';
-import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime, formatRouteStartClock } from '../utils/countdown';
+import { formatClockTime, formatRouteStartClock } from '../utils/countdown';
+import { routeTimeZone } from '../utils/timeZone';
 import { formatDistance } from '../utils/mapbox';
 import { calculateDistance } from '../utils/navigation';
 import { storageAdapter } from '../storage';
@@ -94,7 +95,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   const [rerouteNotice, setRerouteNotice] = useState<string | null>(null);
   const displayGeometry = route?.geometry;
   // The start time is the brigade's wall-clock time in the route's own zone.
-  const runTimeZone = route?.timeZone ?? DEFAULT_ROUTE_TIME_ZONE;
+  const runTimeZone = routeTimeZone(route);
 
   // The tracker is night-first: dark tokens while it's open, the viewer's own
   // theme restored on the way out.

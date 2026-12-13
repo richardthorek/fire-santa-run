@@ -20,7 +20,8 @@ function getNextChristmasEveAt4pm(): { date: string; time: string } {
  */
 
 import type { Route, RouteStatus, Waypoint, NavigationSettings, NavigationStep } from '../types';
-import { DEFAULT_ROUTE_TIME_ZONE, deviceTimeZone, zonedDateTimeToEpoch } from './countdown';
+import { zonedDateTimeToEpoch } from './countdown';
+import { deviceTimeZone, isValidTimeZone, routeTimeZone } from './timeZone';
 
 /**
  * Generate a unique route ID
@@ -230,19 +231,15 @@ export function validateRoute(route: Partial<Route>): { valid: boolean; errors: 
  * Create a new route with default values
  */
 /**
- * The zone a new route's start time is set in: the organiser's device zone, so
- * an IANA name such as 'Australia/Adelaide' carries its own daylight-saving
- * rules for whatever date the run is on. Falls back to the brigade zone if the
- * device reports no usable zone.
+ * The zone a new route's start time is set in until it has a start point: the
+ * organiser's device zone, so an IANA name such as 'Australia/Adelaide'
+ * carries its own daylight-saving rules for whatever date the run is on. Once
+ * the first stop is placed, the editor sets the zone from its coordinates.
+ * Undefined if the device reports no usable zone.
  */
-export function eventTimeZoneForNewRoute(): string {
-  try {
-    const zone = deviceTimeZone();
-    new Intl.DateTimeFormat('en-AU', { timeZone: zone });
-    return zone && zone !== 'UTC' ? zone : DEFAULT_ROUTE_TIME_ZONE;
-  } catch {
-    return DEFAULT_ROUTE_TIME_ZONE;
-  }
+export function eventTimeZoneForNewRoute(): string | undefined {
+  const zone = deviceTimeZone();
+  return isValidTimeZone(zone) && zone !== 'UTC' ? zone : undefined;
 }
 
 export function createNewRoute(brigadeId: string, createdBy?: string): Route {
@@ -725,7 +722,7 @@ export function findNextRun(routes: Route[], now: Date = new Date()): Route | nu
   let nextStart = Number.POSITIVE_INFINITY;
   for (const route of routes) {
     if (route.status !== 'published' || !route.date) continue;
-    const start = zonedDateTimeToEpoch(route.date, route.startTime || '00:00', route.timeZone ?? DEFAULT_ROUTE_TIME_ZONE);
+    const start = zonedDateTimeToEpoch(route.date, route.startTime || '00:00', routeTimeZone(route));
     if (Number.isNaN(start) || start < now.getTime()) continue;
     if (start < nextStart) {
       next = route;
@@ -782,7 +779,7 @@ export function retimeWaypointsToStart(route: Route): Route {
   const first = route.waypoints[0];
   if (!first?.estimatedArrival || !route.date || !route.startTime) return route;
 
-  const target = zonedDateTimeToEpoch(route.date, route.startTime, route.timeZone ?? DEFAULT_ROUTE_TIME_ZONE);
+  const target = zonedDateTimeToEpoch(route.date, route.startTime, routeTimeZone(route));
   const current = Date.parse(first.estimatedArrival);
   if (Number.isNaN(target) || Number.isNaN(current)) return route;
 

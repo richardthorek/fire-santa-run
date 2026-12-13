@@ -4,6 +4,7 @@ import { Check, ChevronDown, Circle, Download, Mail, QrCode } from 'lucide-react
 import type { Route } from '../types';
 import { getRunReadiness, formatRouteDateTime } from '../utils/routeHelpers';
 import { formatCountdownCompact, getCountdownTime } from '../utils/countdown';
+import { routeTimeZone } from '../utils/timeZone';
 import { getApiAuthHeaders } from '../auth/apiToken';
 import { downloadRunPlanPdf } from '../utils/runPlanDownload';
 import './NextRunStrip.css';
@@ -54,7 +55,7 @@ export interface NextRunStripProps {
  */
 export function NextRunStrip({ route, onShare }: NextRunStripProps) {
   const isLive = route.status === 'active';
-  const countdown = getCountdownTime(route.date, route.startTime, route.timeZone);
+  const countdown = getCountdownTime(route.date, route.startTime, routeTimeZone(route));
   useSecondTick(!isLive && countdown.total > 0);
 
   const readiness = getRunReadiness(route);

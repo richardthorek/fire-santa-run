@@ -60,8 +60,9 @@ export interface PosterInput {
   timeLabel: string;
   stops: PosterStop[];
   shareUrl: string;
+  /** The zone's short name at the start, e.g. "AEDT" or "BST". */
   zoneLabel: string;
-  /** IANA zone used to print band labels, e.g. Australia/Sydney. */
+  /** IANA zone used to print band labels, e.g. Australia/Adelaide. */
   timeZone: string;
   /** Brigade.themeColor, any hex form. Missing or invalid falls back to Santa red. */
   themeColor?: string;
@@ -105,6 +106,11 @@ export function bandStops(input: PosterStop[], timeZone: string): TimeBand[] {
   }
   if (untimed.length) bands.push({ label: '', stops: untimed });
   return bands;
+}
+
+/** Heading over the poster's time table: "ROUGH RUN TIMES (AEDT)". */
+export function posterTimesHeading(zoneLabel: string): string {
+  return zoneLabel ? `ROUGH RUN TIMES (${zoneLabel.toUpperCase()})` : 'ROUGH RUN TIMES';
 }
 
 function formatClock(epochMs: number, timeZone: string): string {
@@ -475,7 +481,7 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   function drawTable(fit: number, top: number, limit: number): number {
     const m = tableMetrics(fit);
     doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(15 * s)
-      .text(`ROUGH RUN TIMES (${input.zoneLabel.toUpperCase()} TIME)`, MARGIN, top, { width, align: 'center', characterSpacing: 1 * s });
+      .text(posterTimesHeading(input.zoneLabel), MARGIN, top, { width, align: 'center', characterSpacing: 1 * s });
     let ty = top + m.titleH;
     let sectionTop = ty;
     const header = () => {

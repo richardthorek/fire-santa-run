@@ -44,7 +44,8 @@ import { SEO } from '../components/SEO';
 import { safeImageSrc } from '../utils/publicBrigade';
 import { generateShareableLink } from '../utils/routeHelpers';
 import type { Route } from '../types';
-import { DEFAULT_ROUTE_TIME_ZONE, formatClockTime, formatEventStartInEventZone } from '../utils/countdown';
+import { formatClockTime, formatEventStartInEventZone } from '../utils/countdown';
+import { routeTimeZone } from '../utils/timeZone';
 import type { Brigade } from '../storage/types';
 import { accentTextOn } from '../utils/brandAccent';
 
@@ -96,8 +97,8 @@ export function RoutePosterPage() {
   }
 
   const shareUrl = route.shareableLink || generateShareableLink(route.id);
-  const { day, time } = formatEventStartInEventZone(route.date, route.startTime, route.timeZone ?? DEFAULT_ROUTE_TIME_ZONE);
-  const eventZone = route.timeZone ?? DEFAULT_ROUTE_TIME_ZONE;
+  const eventZone = routeTimeZone(route);
+  const { day, time } = formatEventStartInEventZone(route.date, route.startTime, eventZone);
   const stopTimes = route.waypoints.map((waypoint, index) => ({
     id: waypoint.id,
     name: waypoint.name || `Stop ${index + 1}`,

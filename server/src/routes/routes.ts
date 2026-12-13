@@ -9,6 +9,7 @@ import { fromChunkedProps, toChunkedProps } from '../utils/chunkedJson.js';
 import { buildPlan, sendPlan, isPlausibleEmail } from '../utils/runPlanService.js';
 import { buildPosterPdf, buildQrPng, loadPosterLogo } from '../utils/posterPdf.js';
 import { zonedDateTimeToEpoch } from '../utils/zonedTime.js';
+import { formatClockWithZone, isKnownTimeZone, resolveRouteTimeZone, shortTimeZoneName, timeZoneForRouteStart } from '../utils/timeZone.js';
 import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
 import { consumeRateLimit, type RateLimitOptions } from '../utils/rateLimit.js';
@@ -24,7 +25,6 @@ const ANON_ROUTE_SCAN_LIMIT: RateLimitOptions = { name: 'route-lookup-scan', lim
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 const BRIGADES_TABLE = isDevMode ? 'devbrigades' : 'brigades';
 const APP_BASE_URL = process.env.APP_BASE_URL || 'https://santa.stationkit.com.au';
-const DEFAULT_ROUTE_TIME_ZONE = 'Australia/Sydney';
 
 function escapeODataValue(value: string): string {
   return value.replace(/'/g, "''");
@@ -73,7 +73,8 @@ function routeToEntity(route: any) {
     description: route.description || '',
     date: route.date,
     startTime: route.startTime,
-    timeZone: route.timeZone || '',
+    // A route saved without a zone takes its first stop's zone.
+    timeZone: route.timeZone || timeZoneForRouteStart(route) || '',
     endTime: route.endTime || '',
     status: route.status,
     ...toChunkedProps('waypoints', route.waypoints || []),
@@ -120,18 +121,6 @@ const VALID_ROUTE_STATUSES = new Set(['draft', 'published', 'active', 'completed
 // hit directly to delete/mutate a live or public run).
 const DELETABLE_STATUSES = new Set(['draft', 'completed', 'archived']);
 
-/** Brigades operate on Australian local time regardless of the server's own timezone. */
-const BRIGADE_TIMEZONE = 'Australia/Sydney';
-
-/** Whether a string is a zone the runtime knows, e.g. 'Australia/Sydney'. */
-function isKnownTimeZone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-CA', { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Today's date as `YYYY-MM-DD` in the given zone (en-CA formats that way natively). */
 function todayInTimezone(timeZone: string): string {
@@ -140,11 +129,11 @@ function todayInTimezone(timeZone: string): string {
 
 /**
  * Whether a `route.date` string (`YYYY-MM-DD`) is strictly before today in the
- * route's own zone, falling back to the brigade zone when it has none.
+ * route's own zone: the zone it stores, else its first stop's zone.
  */
-function isDateBeforePublishToday(dateStr: string | undefined, timeZone?: string): boolean {
-  if (!dateStr) return false;
-  return dateStr < todayInTimezone(timeZone || BRIGADE_TIMEZONE);
+function isDateBeforePublishToday(route: { date?: string; timeZone?: unknown; waypoints?: unknown }): boolean {
+  if (!route.date) return false;
+  return route.date < todayInTimezone(resolveRouteTimeZone(route));
 }
 
 /** Whether a route carries the planned driving path that Start Run needs. */
@@ -189,7 +178,7 @@ function validateRoutePayload(route: any): string | null {
     return `status must be one of: ${[...VALID_ROUTE_STATUSES].join(', ')}`;
   }
   if (route.timeZone !== undefined && route.timeZone !== '' && (typeof route.timeZone !== 'string' || !isKnownTimeZone(route.timeZone))) {
-    return 'timeZone must be an IANA zone name such as Australia/Sydney';
+    return 'timeZone must be an IANA zone name such as Australia/Adelaide';
   }
   if (route.waypoints !== undefined) {
     if (!Array.isArray(route.waypoints) || route.waypoints.length > MAX_WAYPOINTS) {
@@ -356,7 +345,7 @@ routesRouter.post('/', async (c) => {
         422,
       );
     }
-    if (route.status === 'published' && isDateBeforePublishToday(route.date, route.timeZone)) {
+    if (route.status === 'published' && isDateBeforePublishToday(route)) {
       return c.json(
         { error: 'Invalid publish date', message: 'This route\'s date is in the past — update the date before publishing.' },
         422,
@@ -434,7 +423,7 @@ routesRouter.put('/:id', async (c) => {
         422,
       );
     }
-    if (route.status === 'published' && existingRoute?.status !== 'published' && isDateBeforePublishToday(route.date, route.timeZone)) {
+    if (route.status === 'published' && existingRoute?.status !== 'published' && isDateBeforePublishToday(route)) {
       return c.json(
         { error: 'Invalid publish date', message: 'This route\'s date is in the past — update the date before publishing.' },
         422,
@@ -535,10 +524,10 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
     const client = await getTableClient(ROUTES_TABLE);
     const route = entityToRoute(await client.getEntity(brigadeId, c.req.param('id')));
     const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(brigadeId, brigadeId).catch(() => null) as any;
-    const zone = route.timeZone || DEFAULT_ROUTE_TIME_ZONE;
+    const zone = resolveRouteTimeZone(route);
     const start = zonedDateTimeToEpoch(route.date, route.startTime, zone);
     const dayLabel = Number.isNaN(start) ? route.date : new Date(start).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone });
-    const timeLabel = Number.isNaN(start) ? route.startTime : new Date(start).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: zone });
+    const timeLabel = Number.isNaN(start) ? route.startTime : formatClockWithZone(start, zone);
     const shareUrl = route.shareableLink || `${APP_BASE_URL}/track/${route.id}`;
     const pdf = await buildPosterPdf({
       brigadeName: brigadeEntity?.name || 'Fire Brigade',
@@ -546,7 +535,7 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
       routeName: route.name || 'Santa run',
       dayLabel,
       timeLabel,
-      zoneLabel: zone.split('/').pop()?.replace(/_/g, ' ') ?? zone,
+      zoneLabel: shortTimeZoneName(Number.isNaN(start) ? Date.now() : start, zone),
       shareUrl,
       timeZone: zone,
       themeColor: typeof brigadeEntity?.themeColor === 'string' ? brigadeEntity.themeColor : undefined,

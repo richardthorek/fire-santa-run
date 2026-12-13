@@ -5,6 +5,8 @@
  */
 import { buildRunPlanHtml, buildRunPlanSubject, buildRunPlanText, buildStaticMapRequests, type RunPlanInput } from './runPlan.js';
 import { buildRunPlanPdf, type RunPlanPaper } from './runPlanPdf.js';
+import { formatClock, resolveRouteTimeZone, shortTimeZoneName } from './timeZone.js';
+import { zonedDateTimeToEpoch } from './zonedTime.js';
 import { sendRunPlanEmail, type SendResult } from './emailSender.js';
 
 /** A stop as stored on a run. */
@@ -51,14 +53,20 @@ export interface BuiltPlan {
 
 /** Turns a stored route into the plan: the map image is fetched here and attached. */
 export async function buildPlan(route: RoutePlanSource, options: { size?: RunPlanPaper } = {}): Promise<BuiltPlan> {
-  const timeZone = route.timeZone || 'Australia/Sydney';
+  // The stored zone, else the first stop's zone; never an assumed city.
+  const timeZone = resolveRouteTimeZone(route);
   const clockFormat = new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit', timeZone });
+  const startEpoch = /^\d{4}-\d{2}-\d{2}$/.test(route.date) && /^\d{1,2}:\d{2}$/.test(route.startTime)
+    ? zonedDateTimeToEpoch(route.date, route.startTime, timeZone)
+    : NaN;
+  const hasStart = !Number.isNaN(startEpoch);
   const input: RunPlanInput = {
     name: route.name || 'Santa run',
     brigadeName: route.brigadeName || undefined,
     date: route.date,
-    startTime: route.startTime,
-    timeZoneLabel: `${timeZone.split('/').pop()?.replace(/_/g, ' ') ?? ''} time`,
+    // "5:00 pm" with the zone's short name beside it, e.g. "AEDT" or "BST".
+    startTime: hasStart ? formatClock(startEpoch, timeZone) : route.startTime,
+    timeZoneLabel: hasStart ? shortTimeZoneName(startEpoch, timeZone) : undefined,
     timeZone,
     distanceMetres: typeof route.distance === 'number' && route.distance > 0 ? route.distance : undefined,
     durationSeconds: typeof route.estimatedDuration === 'number' && route.estimatedDuration > 0 ? route.estimatedDuration : undefined,

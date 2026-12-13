@@ -3,8 +3,9 @@
  * Helpers for calculating time remaining until a route starts
  */
 
-/** Brigades run in Australia; routes without their own zone use this one. */
-export const DEFAULT_ROUTE_TIME_ZONE = 'Australia/Sydney';
+import { deviceTimeZone, formatClockWithZone } from './timeZone';
+
+export { deviceTimeZone };
 
 /** Offset of `timeZone` from UTC at `epochMs`, in milliseconds. */
 export function zoneOffsetMs(epochMs: number, timeZone: string): number {
@@ -54,7 +55,7 @@ export interface CountdownTime {
 export function getCountdownTime(
   date: string,
   startTime: string,
-  timeZone: string = DEFAULT_ROUTE_TIME_ZONE,
+  timeZone: string = deviceTimeZone(),
 ): CountdownTime {
   // The start is the brigade's wall-clock time in the route's own zone, so a
   // viewer in another zone sees the same moment Santa leaves.
@@ -95,25 +96,11 @@ export function formatCountdownCompact(totalMs: number): string {
   return `in ${minutes}m ${seconds}s`;
 }
 
-/** The zone the viewer's device is set to, e.g. 'Australia/Adelaide'. */
-export function deviceTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
-/**
- * A city name for an IANA zone, e.g. 'Australia/Adelaide' -> 'Adelaide'.
- * Used when naming the event's zone to a viewer in another zone.
- */
-export function cityForTimeZone(timeZone: string): string {
-  const last = timeZone.split('/').pop() ?? timeZone;
-  return last.replace(/_/g, ' ');
-}
-
 /**
  * Format a route's start for display. The viewer's device zone comes first, as
  * the time they will see Santa arrive. When the event zone shows a different
  * clock time, the event's own time follows in brackets, e.g.
- * "Thu 24 Dec at 8:00 pm AEDT (7:30 pm ACDT in Adelaide)".
+ * "Thu 24 Dec at 8:00 pm AEDT (7:30 pm ACDT at the run)".
  *
  * @param date       Route date in YYYY-MM-DD format
  * @param startTime  Route start time in HH:MM (24-hour) format, in the event zone
@@ -123,7 +110,7 @@ export function cityForTimeZone(timeZone: string): string {
 export function formatRouteStartDateTime(
   date: string,
   startTime: string,
-  eventZone: string = DEFAULT_ROUTE_TIME_ZONE,
+  eventZone: string = deviceTimeZone(),
   viewerZone: string = deviceTimeZone(),
 ): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(startTime)) return `${date} at ${startTime}`;
@@ -132,14 +119,14 @@ export function formatRouteStartDateTime(
 
   const viewerTime = new Date(epoch);
   const viewerDay = viewerTime.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: viewerZone });
-  const viewerClock = viewerTime.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: viewerZone });
+  const viewerClock = formatClockWithZone(epoch, viewerZone);
   const viewerLine = `${viewerDay} at ${viewerClock}`;
 
   // Same clock time in both zones: nothing to add.
   if (zoneOffsetMs(epoch, viewerZone) === zoneOffsetMs(epoch, eventZone)) return viewerLine;
 
-  const eventClock = viewerTime.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: eventZone });
-  return `${viewerLine} (${eventClock} in ${cityForTimeZone(eventZone)})`;
+  const eventClock = formatClockWithZone(epoch, eventZone);
+  return `${viewerLine} (${eventClock} at the run)`;
 }
 
 /**
@@ -149,7 +136,7 @@ export function formatRouteStartDateTime(
 export function formatRouteStartShort(
   date: string,
   startTime: string,
-  eventZone: string = DEFAULT_ROUTE_TIME_ZONE,
+  eventZone: string = deviceTimeZone(),
   viewerZone: string = deviceTimeZone(),
 ): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(startTime)) return `${date} · ${startTime}`;
@@ -157,7 +144,7 @@ export function formatRouteStartShort(
   if (Number.isNaN(epoch)) return `${date} · ${startTime}`;
   const at = new Date(epoch);
   const day = at.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: viewerZone });
-  const clock = at.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: viewerZone });
+  const clock = formatClockWithZone(epoch, viewerZone);
   return `${day.replace(/,/g, '')} · ${clock}`;
 }
 
@@ -165,7 +152,7 @@ export function formatRouteStartShort(
 export function formatRouteStartClock(
   date: string,
   startTime: string,
-  eventZone: string = DEFAULT_ROUTE_TIME_ZONE,
+  eventZone: string = deviceTimeZone(),
   viewerZone: string = deviceTimeZone(),
 ): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(startTime)) return startTime;
@@ -193,13 +180,13 @@ export function formatCountdownClock(totalMs: number): string {
  * Format the organiser's start time in the event's own zone, for material that
  * is read at the venue, such as the poster: "Thu 24 Dec, 7:30 pm ACDT".
  */
-export function formatEventStartInEventZone(date: string, startTime: string, eventZone: string = DEFAULT_ROUTE_TIME_ZONE): { day: string; time: string } {
+export function formatEventStartInEventZone(date: string, startTime: string, eventZone: string = deviceTimeZone()): { day: string; time: string } {
   const epoch = zonedDateTimeToEpoch(date, startTime, eventZone);
   if (Number.isNaN(epoch)) return { day: date, time: startTime };
   const at = new Date(epoch);
   return {
     day: at.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: eventZone }),
-    time: at.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: eventZone }),
+    time: formatClockWithZone(epoch, eventZone),
   };
 }
 

@@ -104,7 +104,7 @@ export function makeRunPlanInput(
     brigadeName: 'Bungendore Rural Fire Brigade',
     date: 'Saturday 19 December 2026',
     startTime: '5:30 pm',
-    timeZoneLabel: 'Sydney time',
+    timeZoneLabel: 'AEDT',
     timeZone: 'Australia/Sydney',
     distanceMetres: 24_500,
     durationSeconds: 3 * 3600 + 10 * 60,

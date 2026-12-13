@@ -20,6 +20,8 @@ import { primeGeolocationPermission } from '../utils/primeGeolocation';
 import { DEFAULT_CENTER } from '../config/mapbox';
 import type { Route, RouteTemplate, Waypoint } from '../types';
 import { computeLegLabels, computeRouteLegs, computeTurnArrows, dropArrowsNearStops } from '../utils/routeLegs';
+import { zonedDateTimeToEpoch } from '../utils/countdown';
+import { formatClockWithZone, listTimeZones, routeTimeZone, timeZoneForCoordinates } from '../utils/timeZone';
 
 export interface RouteEditorProps {
   routeId?: string;
@@ -49,6 +51,7 @@ const FIELD_IDS = {
   description: 'route-editor-description',
   date: 'route-editor-date',
   startTime: 'route-editor-start-time',
+  timeZone: 'route-editor-time-zone',
   walkingSpeed: 'route-editor-walking-speed',
   stopDuration: 'route-editor-stop-duration',
   transitSpeed: 'route-editor-transit-speed',
@@ -174,6 +177,36 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
     [route.navigationSteps, editorStops],
   );
   const editorLegLabels = useMemo(() => computeLegLabels(editorLegs), [editorLegs]);
+
+  // The run's time zone follows its start point: placing or moving the first
+  // stop sets it from the stop's coordinates (an offline lookup), until the
+  // organiser picks a zone themselves. A saved route that already stores a
+  // zone keeps it when opened.
+  const startPoint = editorStops[0]?.coordinates;
+  const startZone = useMemo(() => timeZoneForCoordinates(startPoint), [startPoint]);
+  const startKey = startPoint ? `${startPoint[0]},${startPoint[1]}` : '';
+  const zoneOverriddenRef = useRef(false);
+  const zoneStartRef = useRef<{ routeId: string; key: string } | null>(null);
+  useEffect(() => {
+    const prev = zoneStartRef.current;
+    zoneStartRef.current = { routeId: route.id, key: startKey };
+    const firstSight = !prev || prev.routeId !== route.id;
+    if (firstSight) zoneOverriddenRef.current = false;
+    if (!startZone || startZone === route.timeZone) return;
+    if (firstSight ? !!route.timeZone : prev.key === startKey || zoneOverriddenRef.current) return;
+    updateMetadata({ timeZone: startZone });
+  }, [route.id, route.timeZone, startKey, startZone, updateMetadata]);
+  const timeZoneOptions = useMemo(() => {
+    const zones = listTimeZones();
+    const current = route.timeZone;
+    return current && !zones.includes(current) ? [current, ...zones] : zones;
+  }, [route.timeZone]);
+  const zonePreview = useMemo(() => {
+    const zone = routeTimeZone(route);
+    const valid = /^\d{4}-\d{2}-\d{2}$/.test(route.date) && /^\d{1,2}:\d{2}$/.test(route.startTime);
+    const epoch = valid ? zonedDateTimeToEpoch(route.date, route.startTime, zone) : NaN;
+    return Number.isNaN(epoch) ? '' : formatClockWithZone(epoch, zone);
+  }, [route]);
 
   // Multi-operator presence (#151): announce this editor and see who else has
   // the same saved route open. Disabled for unsaved new routes.
@@ -398,6 +431,8 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
       const routeToSave: Route = retimeWaypointsToStart({
         ...route,
         ...plannedPath,
+        // Persist the zone; a route without one takes its start point's.
+        timeZone: route.timeZone || timeZoneForCoordinates(sortWaypoints(route.waypoints)[0]?.coordinates),
         status: shouldPublish ? 'published' : route.status,
         publishedAt: shouldPublish && !route.publishedAt ? new Date().toISOString() : route.publishedAt,
         shareableLink: shouldPublish ? generateShareableLink(route.id) : route.shareableLink,
@@ -1064,6 +1099,58 @@ export function RouteEditor({ routeId, mode }: RouteEditorProps) {
                   }}
                 />
               </div>
+            </div>
+
+            <div style={{ marginTop: '1rem' }}>
+              <label htmlFor={FIELD_IDS.timeZone} style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
+                Time zone
+              </label>
+              <select
+                id={FIELD_IDS.timeZone}
+                value={route.timeZone ?? ''}
+                aria-describedby={`${FIELD_IDS.timeZone}-hint`}
+                onChange={(e) => {
+                  zoneOverriddenRef.current = true;
+                  updateMetadata({ timeZone: e.target.value || undefined });
+                }}
+                style={{
+                  width: '100%',
+                  padding: '0.75rem',
+                  border: '1px solid #e0e0e0',
+                  borderRadius: '8px',
+                  fontSize: '1rem',
+                  boxSizing: 'border-box',
+                  background: '#fff',
+                }}
+              >
+                {!route.timeZone && <option value="">Set from the start point</option>}
+                {timeZoneOptions.map((zone) => (
+                  <option key={zone} value={zone}>{zone.replace(/_/g, ' ')}</option>
+                ))}
+              </select>
+              <p id={`${FIELD_IDS.timeZone}-hint`} style={{ margin: '0.375rem 0 0 0', fontSize: '0.75rem', color: '#616161' }}>
+                {startZone
+                  ? (route.timeZone && route.timeZone !== startZone
+                    ? <>The start point is in {startZone.replace(/_/g, ' ')}. </>
+                    : <>Set from the start point. </>)
+                  : <>Set automatically when you place the first stop. </>}
+                {zonePreview && <>Start shows as {zonePreview}.</>}
+                {startZone && route.timeZone && route.timeZone !== startZone && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        zoneOverriddenRef.current = false;
+                        updateMetadata({ timeZone: startZone });
+                      }}
+                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--fire-red)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                    >
+                      Use the start point&apos;s zone
+                    </button>
+                  </>
+                )}
+              </p>
             </div>
           </div>
         </div>
