@@ -11,10 +11,12 @@ function readBrandToken(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-function readRouteCasingColor(): string {
-  const isDark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
-  return isDark ? readBrandToken('--bg-card', '#121A29') : '#FFFFFF';
-}
+/**
+ * Candy-cane casing is always white. The tracker forces the dark theme while
+ * open, so reading the theme here used to turn the casing dark navy on a
+ * light device; white reads on both dark and light basemaps.
+ */
+const ROUTE_CASING_COLOR = '#FFFFFF';
 
 interface UseRouteOverlaysOptions {
   mapRef: RefObject<mapboxgl.Map | null>;
@@ -126,25 +128,24 @@ export function useRouteOverlays({
       source: 'route',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        // The casing is the white outline behind the red dashes. On the dark
-        // tracker it switches to the dark surface so it does not read as a
-        // dark line on a dark map; the red stripes stay red in both themes.
-        'line-color': readRouteCasingColor(),
+        // White casing behind the red stripes, in both themes.
+        'line-color': ROUTE_CASING_COLOR,
         'line-width': 12,
         'line-opacity': 1,
       },
     });
 
-    // 3. Red stripes layer (candy cane effect)
+    // 3. Red stripes layer: tight, crisp bands with square ends, so the line
+    // reads as a candy-cane wrap rather than blobby dashes.
     map.addLayer({
       id: 'route-stripes',
       type: 'line',
       source: 'route',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      layout: { 'line-join': 'round', 'line-cap': 'butt' },
       paint: {
         'line-color': readBrandToken('--santa-red', '#D8232A'),
         'line-width': 12,
-        'line-dasharray': [2, 2],
+        'line-dasharray': [0.8, 0.8],
         'line-opacity': 1,
       },
     });
