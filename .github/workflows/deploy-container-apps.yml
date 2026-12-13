@@ -61,6 +61,11 @@ on:
         type: boolean
         default: false
 
+# Least privilege by default: every job gets a read-only token unless it
+# declares its own `permissions` block (deploy adds packages + id-token).
+permissions:
+  contents: read
+
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository }}
   REGISTRY: ghcr.io
@@ -72,6 +77,9 @@ jobs:
   detect-changes:
     runs-on: ubuntu-latest
     name: Detect Changes
+    # Only checks out the repo and runs git diff.
+    permissions:
+      contents: read
     outputs:
       iac-changed: ${{ steps.detect.outputs.iac-changed }}
       code-changed: ${{ steps.detect.outputs.code-changed }}
@@ -217,6 +225,8 @@ jobs:
   freeze-check:
     runs-on: ubuntu-latest
     name: December deploy freeze
+    # Reads only the date, event inputs and a repo variable; needs no token scopes.
+    permissions: {}
     outputs:
       frozen: ${{ steps.check.outputs.frozen }}
     steps:

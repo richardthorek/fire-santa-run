@@ -34,5 +34,8 @@
     "rimraf": "^6.1.4",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2"
+  },
+  "overrides": {
+    "@opentelemetry/instrumentation-http": "~0.222.0"
   }
 }
