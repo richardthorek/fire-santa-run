@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useState, lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { Gift, Wrench, Home, Search } from 'lucide-react';
 import './App.css';
 import { useAuth, useBrigade } from './context';
@@ -78,12 +78,33 @@ const updateButtonStyle: CSSProperties = {
   fontSize: '0.875rem',
 };
 
+/**
+ * Loads new app versions automatically (held on the navigator) and shows the
+ * Update button only if that has not happened. Lives inside the router so a
+ * held update can load as soon as the driver leaves the navigator.
+ */
+function UpdateBanner() {
+  const { pathname } = useLocation();
+  const { isUpdateAvailable, applyUpdate } = useServiceWorker(pathname);
+  if (!isUpdateAvailable) return null;
+  return (
+    <div className="update-banner" style={updateBannerStyle}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+        <Gift size={18} aria-hidden="true" />
+        A new version is available!
+      </span>
+      <button type="button" onClick={applyUpdate} style={updateButtonStyle}>
+        Update
+      </button>
+    </div>
+  );
+}
+
 function App() {
   const [initialized, setInitialized] = useState(false);
   const { user } = useAuth();
   const { brigade } = useBrigade();
   const isDevMode = import.meta.env.VITE_DEV_MODE === 'true';
-  const { isUpdateAvailable, applyUpdate } = useServiceWorker();
 
   // Initialize mock data in dev mode
   useEffect(() => {
@@ -125,18 +146,8 @@ function App() {
 
   return (
     <BrowserRouter>
-      {/* Service Worker Update Banner */}
-      {isUpdateAvailable && (
-        <div className="update-banner" style={updateBannerStyle}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Gift size={18} aria-hidden="true" />
-            A new version is available!
-          </span>
-          <button onClick={applyUpdate} style={updateButtonStyle}>
-            Update
-          </button>
-        </div>
-      )}
+      {/* Service Worker updates: automatic, with an Update button fallback */}
+      <UpdateBanner />
 
       {/* PWA Install Banner */}
       <InstallBanner />
