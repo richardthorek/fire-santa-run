@@ -9,6 +9,7 @@
  */
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
+import { drawRouteMap, type MapStep, type RouteMapImage } from './routeMapDrawing.js';
 
 export type PosterSize = 'A3' | 'A4';
 
@@ -44,6 +45,8 @@ export interface PosterStop {
   name: string;
   /** Estimated arrival, epoch milliseconds. Missing when the run has no timing yet. */
   arrival?: number;
+  /** [lng, lat], for the pin on the map page. */
+  coordinates?: [number, number];
 }
 
 export interface TimeBand {
@@ -68,7 +71,21 @@ export interface PosterInput {
   themeColor?: string;
   /** Brigade logo as PNG or JPEG bytes (see loadPosterLogo). */
   logo?: Buffer;
+  /**
+   * The plain base map for the second page (see fetchRouteBaseMap). With no map
+   * the poster is the one page alone: the public poster never says a map is missing.
+   */
+  map?: RouteMapImage | null;
+  /** The route line, [lng, lat], drawn over the map. */
+  geometry?: [number, number][];
+  /** Turn-by-turn steps with their maneuver points, for the turn arrows. */
+  steps?: MapStep[];
 }
+
+/** Turn-arrow length on the map page at A3, in points: 15.6 pt on A4. */
+export const POSTER_ARROW_A3 = 22;
+/** Stop-number circle diameter on the map page at A3, in points. */
+export const POSTER_MAP_PIN_A3 = 22;
 
 /** Renders the QR code as a PNG so PDFKit can embed it without a canvas. */
 export async function buildQrPng(value: string): Promise<Buffer> {
@@ -293,6 +310,9 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
   const accent = normalizeHexColor(input.themeColor) ?? DEFAULT_ACCENT;
   const accentText = accentTextOnWhite(accent);
   const bands = bandStops(input.stops, input.timeZone);
+  // The numbers printed in the table, in table order (untimed stops come last), for the map pins.
+  const stopNumbers = new Map<PosterStop, number>();
+  bands.flatMap(band => band.stops).forEach((stop, i) => stopNumbers.set(stop, i + 1));
   const showTable = bands.some(band => band.label);
 
   // Logo: PDFKit parses on embed, so a corrupt image is dropped here, not mid-layout.
@@ -387,12 +407,63 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
     cy = doc.y + ctaGap;
   }
 
-  doc.moveTo(MARGIN + width * 0.3, footerY - 8 * s).lineTo(MARGIN + width * 0.7, footerY - 8 * s).lineWidth(0.8 * s).strokeColor(RULE).stroke();
-  doc.fillColor(MUTED).font('Helvetica').fontSize(footerSize)
-    .text('Powered by Fire Santa Run', MARGIN, footerY, { width, align: 'center', lineBreak: false });
+  drawFooter();
+
+  // The route map on a page of its own, when Mapbox answered.
+  drawMapPage();
 
   doc.end();
   return done;
+
+  function drawFooter(): void {
+    doc.moveTo(MARGIN + width * 0.3, footerY - 8 * s).lineTo(MARGIN + width * 0.7, footerY - 8 * s).lineWidth(0.8 * s).strokeColor(RULE).stroke();
+    doc.fillColor(MUTED).font('Helvetica').fontSize(footerSize)
+      .text('Powered by Fire Santa Run', MARGIN, footerY, { width, align: 'center', lineBreak: false });
+  }
+
+  function drawMapPage(): void {
+    const map = input.map;
+    const pins = input.stops.flatMap(stop => (stop.coordinates ? [{ number: stopNumbers.get(stop) ?? 0, lngLat: stop.coordinates }] : []));
+    if (!map || pins.length === 0) return;
+    // Check PDFKit can read the image before starting the page, so a bad image leaves no blank page.
+    try { (doc as unknown as { openImage(src: Buffer): unknown }).openImage(map.image); } catch { return; }
+    doc.addPage();
+    doc.rect(0, 0, pageW, barH).fill(accent);
+    let my = barH + 30 * s;
+    doc.fillColor(accentText).font('Helvetica-Bold').fontSize(54 * s).text("Santa's route", MARGIN, my, { width, align: 'center' });
+    my = doc.y + 4 * s;
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(24 * s)
+      .text(`${input.routeName}  ·  ${input.dayLabel}`, MARGIN, my, { width, align: 'center', height: 24 * s * 1.3, ellipsis: true });
+    my = doc.y + 16 * s;
+    const legendSize = 15 * s;
+    const legend = 'The numbers match the stops on the poster. Arrows show which way Santa turns.';
+    const legendY = footerY - 22 * s - heightOf(legend, 'Helvetica', legendSize);
+    const box = { x: MARGIN, y: my, width, height: legendY - 12 * s - my };
+    const pinD = POSTER_MAP_PIN_A3 * s;
+    const drawn = drawRouteMap(doc, {
+      map,
+      box,
+      geometry: input.geometry ?? [],
+      steps: input.steps ?? [],
+      pins,
+      lineColour: accent,
+      lineWidth: 5 * s,
+      arrowSize: POSTER_ARROW_A3 * s,
+      arrowColour: INK,
+      pinFootprint: ([cx, cy]) => ({ cx, cy, r: pinD / 2 + 1.5 * s }),
+      drawPin: (pin, [cx, cy]) => {
+        const label = String(pin.number);
+        const fs = pinD * (label.length > 2 ? 0.42 : 0.52);
+        doc.circle(cx, cy, pinD / 2).lineWidth(1.5 * s).fillAndStroke(accentText, WHITE);
+        doc.fillColor(textOnAccent(accentText)).font('Helvetica-Bold').fontSize(fs)
+          .text(label, cx - widthOf(label, 'Helvetica-Bold', fs) / 2, cy - CAP_MID * fs * 1.05, { lineBreak: false });
+      },
+    });
+    const { placed } = drawn;
+    doc.lineWidth(3 * s).strokeColor(accent).rect(placed.x - 1.5 * s, placed.y - 1.5 * s, placed.width + 3 * s, placed.height + 3 * s).stroke();
+    doc.fillColor(MUTED).font('Helvetica').fontSize(legendSize).text(legend, MARGIN, legendY, { width, align: 'center' });
+    drawFooter();
+  }
 
   // ---- table helpers (hoisted; they close over the values above) ----
 
@@ -523,7 +594,7 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
  * A Santa hat drawn in vector shapes, centred on `cx` with its top at `top`.
  * Stands in for the 🎅 of the web poster: Helvetica has no emoji glyph.
  */
-function drawSantaHat(doc: PDFKit.PDFDocument, cx: number, top: number, height: number): void {
+export function drawSantaHat(doc: PDFKit.PDFDocument, cx: number, top: number, height: number): void {
   const k = height / 80; // drawn in a 120 x 80 box
   doc.save();
   doc.translate(cx - 60 * k, top).scale(k);

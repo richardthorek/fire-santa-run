@@ -49,14 +49,45 @@ const TURNS: Array<[string, string, string]> = [
 ];
 const HEADINGS = ['north', 'east', 'south', 'west', 'northeast', 'southwest'];
 
+/**
+ * A route that covers a town rather than a strip: a serpentine of 80 m blocks,
+ * 12 to a row, each row one block north of the last, so the run fills a square
+ * of about 1 km and the printed map has room for turn arrows between the stops.
+ */
+export function townGeometry(blocks: number, pointsPerBlock = 20): [number, number][] {
+  const out: [number, number][] = [];
+  let lng = 149.4300;
+  let lat = -35.2700;
+  const blockLng = 0.00088; // about 80 m at this latitude
+  const blockLat = 0.00072; // about 80 m
+  const perRow = 12;
+  let row = 0;
+  let inRow = 0;
+  for (let b = 0; b < blocks; b += 1) {
+    const north = inRow === perRow;
+    const dLng = north ? 0 : (row % 2 === 0 ? blockLng : -blockLng);
+    const dLat = north ? blockLat : 0;
+    for (let p = 0; p < pointsPerBlock; p += 1) {
+      out.push([Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
+      lng += dLng / pointsPerBlock;
+      lat += dLat / pointsPerBlock;
+    }
+    if (north) { row += 1; inRow = 0; } else inRow += 1;
+  }
+  out.push([Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
+  return out;
+}
+
 export function makeRunPlanInput(
   stopCount: number,
   stepCount: number,
-  opts: { longInstructions?: boolean; notes?: boolean; legacySteps?: boolean } = {},
+  opts: { longInstructions?: boolean; notes?: boolean; legacySteps?: boolean; town?: boolean } = {},
 ): RunPlanInput {
-  const geometry = gridGeometry(Math.max(8, Math.round(stepCount * 0.9)));
+  const blocks = Math.max(8, Math.round(stepCount * 0.9));
+  const geometry = opts.town ? townGeometry(blocks) : gridGeometry(blocks);
+  const stopIndex = (i: number) => Math.min(geometry.length - 1, Math.round((i / Math.max(1, stopCount - 1)) * (geometry.length - 1)));
   const stops = Array.from({ length: stopCount }, (_, i) => {
-    const point = geometry[Math.min(geometry.length - 1, Math.round((i / Math.max(1, stopCount - 1)) * (geometry.length - 1)))];
+    const point = geometry[stopIndex(i)];
     const minutes = 17 * 60 + 30 + i * 4;
     const hour = Math.floor(minutes / 60);
     return {
@@ -71,7 +102,7 @@ export function makeRunPlanInput(
   // Mapbox shape: each leg is "depart", some turns, then "arrive" at the next
   // stop. Legacy steps (and runs with too few steps) are plain turns only.
   const shaped = !opts.legacySteps && legs > 0 && stepCount >= legs * 2;
-  const plan: Array<{ text: string; type?: string; modifier?: string; leg: number }> = [];
+  const plan: Array<{ text: string; type?: string; modifier?: string; leg: number; at?: [number, number] }> = [];
   if (shaped) {
     const base = Math.floor(stepCount / legs);
     const extra = stepCount - base * legs;
@@ -79,9 +110,13 @@ export function makeRunPlanInput(
       const n = base + (leg < extra ? 1 : 0);
       const street = STREETS[(leg * 2) % STREETS.length];
       plan.push({ text: `Head ${HEADINGS[leg % HEADINGS.length]} on ${street}`, type: 'depart', leg });
+      // Each turn happens on the route line, spread evenly through the leg.
+      const g0 = stopIndex(leg);
+      const g1 = stopIndex(leg + 1);
       for (let t = 0; t < n - 2; t += 1) {
         const [move, type, modifier] = TURNS[(leg * 3 + t) % TURNS.length];
-        plan.push({ text: `${move} ${STREETS[(leg * 3 + t + 1) % STREETS.length]}`, type, modifier, leg });
+        const at = geometry[Math.round(g0 + ((t + 1) / (n - 1)) * (g1 - g0))];
+        plan.push({ text: `${move} ${STREETS[(leg * 3 + t + 1) % STREETS.length]}`, type, modifier, leg, at });
       }
       plan.push({ text: `Your destination is on the ${leg % 2 ? 'left' : 'right'}`, type: 'arrive', modifier: leg % 2 ? 'left' : 'right', leg });
     }
@@ -96,7 +131,7 @@ export function makeRunPlanInput(
       // Some saved steps already carry their number; the PDF must print it once.
       instruction: i % 10 === 0 ? `${i + 1}. ${instruction}` : instruction,
       distance: p.type === 'arrive' ? 0 : 80 + ((i * 137) % 1900),
-      ...(p.type ? { type: p.type, modifier: p.modifier, location: p.type === 'arrive' ? stops[p.leg + 1].coordinates : undefined } : {}),
+      ...(p.type ? { type: p.type, modifier: p.modifier, location: p.type === 'arrive' ? stops[p.leg + 1].coordinates : p.at } : {}),
     };
   });
   return {

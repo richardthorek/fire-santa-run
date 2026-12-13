@@ -3,7 +3,8 @@
  * "email me the plan" button, the dashboard's other-address send, the PDF
  * download, and the automatic email 24 hours before the run.
  */
-import { buildRunPlanHtml, buildRunPlanSubject, buildRunPlanText, buildStaticMapRequests, type RunPlanInput } from './runPlan.js';
+import { buildBaseMapRequest, buildRunPlanHtml, buildRunPlanSubject, buildRunPlanText, buildStaticMapRequests, routeMapPoints, type RunPlanInput } from './runPlan.js';
+import type { RouteMapImage } from './routeMapDrawing.js';
 import { buildRunPlanPdf, type RunPlanPaper } from './runPlanPdf.js';
 import { formatClock, resolveRouteTimeZone, shortTimeZoneName } from './timeZone.js';
 import { zonedDateTimeToEpoch } from './zonedTime.js';
@@ -45,14 +46,15 @@ export interface RoutePlanSource {
 export interface BuiltPlan {
   input: RunPlanInput;
   pdf: Buffer;
+  /** The email's map (route and pins drawn by Mapbox), or null. */
   mapPng: Buffer | null;
   subject: string;
   html: string;
   text: string;
 }
 
-/** Turns a stored route into the plan: the map image is fetched here and attached. */
-export async function buildPlan(route: RoutePlanSource, options: { size?: RunPlanPaper } = {}): Promise<BuiltPlan> {
+/** A stored route as the plan's input: times in the run's zone, steps with their maneuvers. */
+export function planInputFromRoute(route: RoutePlanSource): RunPlanInput {
   // The stored zone, else the first stop's zone; never an assumed city.
   const timeZone = resolveRouteTimeZone(route);
   const clockFormat = new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit', timeZone });
@@ -89,9 +91,21 @@ export async function buildPlan(route: RoutePlanSource, options: { size?: RunPla
     geometry: route.geometry,
     shareUrl: route.shareableLink || undefined,
   };
+  return input;
+}
 
-  const mapPng = await fetchRunPlanMap(input);
-  const pdf = await buildRunPlanPdf(input, mapPng, { size: options.size });
+/**
+ * Turns a stored route into the plan. The PDF gets the plain base map with the
+ * route, pins and turn arrows drawn over it; the email gets Mapbox's own drawn
+ * map, which is only fetched when the plan is to be emailed.
+ */
+export async function buildPlan(route: RoutePlanSource, options: { size?: RunPlanPaper; email?: boolean } = {}): Promise<BuiltPlan> {
+  const input = planInputFromRoute(route);
+  const [baseMap, mapPng] = await Promise.all([
+    fetchRouteBaseMap(input),
+    options.email === false ? Promise.resolve(null) : fetchRunPlanMap(input),
+  ]);
+  const pdf = await buildRunPlanPdf(input, baseMap, { size: options.size });
   return {
     input,
     pdf,
@@ -132,17 +146,42 @@ export async function fetchRunPlanMap(input: RunPlanInput, env: NodeJS.ProcessEn
     return null;
   }
   for (const request of requests) {
-    try {
-      const response = await fetch(request.url, { signal: AbortSignal.timeout(MAP_FETCH_TIMEOUT_MS) });
-      if (response.ok) return Buffer.from(await response.arrayBuffer());
-      console.warn(`[runPlan] ${request.variant} map request (${request.url.length} chars, ${request.pins} pins) failed with status ${response.status}`);
-      // A refused token will be refused for every request.
-      if (response.status === 401 || response.status === 403) return null;
-    } catch (error) {
-      console.warn(`[runPlan] ${request.variant} map could not be fetched:`, error instanceof Error ? error.name : 'unknown error');
-    }
+    const result = await fetchMapImage(request.url, `${request.variant} map`, `${request.url.length} chars, ${request.pins} pins`);
+    if (result.image) return result.image;
+    // A refused token will be refused for every request.
+    if (result.status === 401 || result.status === 403) return null;
   }
   return null;
+}
+
+/**
+ * Fetches one Static Images URL with the map timeout. The URL carries the token,
+ * so only `label` and `detail` are ever logged, never the URL.
+ */
+export async function fetchMapImage(url: string, label: string, detail = ''): Promise<{ image: Buffer | null; status?: number }> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(MAP_FETCH_TIMEOUT_MS) });
+    if (response.ok) return { image: Buffer.from(await response.arrayBuffer()) };
+    console.warn(`[runPlan] ${label} request${detail ? ` (${detail})` : ''} failed with status ${response.status}`);
+    await response.body?.cancel().catch(() => undefined);
+    return { image: null, status: response.status };
+  } catch (error) {
+    console.warn(`[runPlan] ${label} could not be fetched:`, error instanceof Error ? error.name : 'unknown error');
+    return { image: null };
+  }
+}
+
+/**
+ * The printed PDFs' base map with the view it was drawn at, or null (no token,
+ * no points, or Mapbox did not answer). The caller draws the route over it.
+ */
+export async function fetchRouteBaseMap(input: Pick<RunPlanInput, 'stops' | 'geometry'>, env: NodeJS.ProcessEnv = process.env): Promise<RouteMapImage | null> {
+  const token = serverMapboxToken(env);
+  if (!token) return null;
+  const request = buildBaseMapRequest(routeMapPoints(input), token);
+  if (!request) return null;
+  const { image } = await fetchMapImage(request.url, 'base map', `zoom ${request.view.zoom}`);
+  return image ? { image, view: request.view } : null;
 }
 
 /** Sends a built plan to one address, with the PDF and the inline map. */
