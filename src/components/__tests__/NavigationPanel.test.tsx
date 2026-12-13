@@ -103,6 +103,37 @@ describe('NavigationPanel', () => {
     expect(panel.style.overflow).toBe('hidden');
   });
 
+  it('shows live watching and waiting counts on the bottom card, pinned above Done / Skip', () => {
+    renderPanel({ viewerCount: 2, waitingCount: 1 });
+    const scroll = screen.getByTestId('nav-panel-scroll');
+    const actions = screen.getByTestId('nav-panel-actions');
+    const counts = screen.getByTestId('nav-panel-live-counts');
+    const watching = screen.getByText('2 watching');
+    const waiting = screen.getByText('1 waiting');
+    // Shown once each, in the pinned counts line, not in the scrolling secondary row.
+    expect(screen.getAllByText('2 watching')).toHaveLength(1);
+    expect(screen.getAllByText('1 waiting')).toHaveLength(1);
+    expect(counts.contains(watching)).toBe(true);
+    expect(counts.contains(waiting)).toBe(true);
+    expect(scroll.contains(counts)).toBe(false);
+    // Same card as Done / Skip, directly above them, and never shrinks away.
+    expect(counts.parentElement).toBe(actions.parentElement);
+    expect(counts.nextElementSibling).toBe(actions);
+    expect(counts.style.flexShrink).toBe('0');
+    expect(parseFloat(counts.style.fontSize)).toBeLessThanOrEqual(0.8125);
+  });
+
+  it('hides the counts line when nobody is watching or waiting', () => {
+    renderPanel({ viewerCount: 0, waitingCount: null });
+    expect(screen.queryByTestId('nav-panel-live-counts')).toBeNull();
+    expect(screen.queryByText(/watching|waiting/)).toBeNull();
+  });
+
+  it('shows only the count that is above zero', () => {
+    renderPanel({ viewerCount: 0, waitingCount: 3 });
+    expect(screen.getByTestId('nav-panel-live-counts').textContent).toBe('3 waiting');
+  });
+
   it('keeps the full stop list behind an "All stops" link', () => {
     const props = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'All stops' }));

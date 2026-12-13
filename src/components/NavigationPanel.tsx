@@ -87,6 +87,8 @@ export function NavigationPanel({
   onUndoSkip,
 }: NavigationPanelProps) {
   const skipPending = pendingSkipName !== null;
+  const showViewers = viewerCount !== null && viewerCount > 0;
+  const showWaiting = waitingCount !== null && waitingCount > 0;
 
   if (!nextWaypoint) {
     return (
@@ -155,7 +157,7 @@ export function NavigationPanel({
           </div>
         </section>
 
-        {/* Secondary row: progress, live counts, the full stop list. */}
+        {/* Secondary row: progress, schedule, reroutes, the full stop list. */}
         <div style={styles.secondary}>
           <span>
             {completedWaypoints}/{totalWaypoints} done
@@ -181,17 +183,24 @@ export function NavigationPanel({
               {rerouteCount} reroute{rerouteCount === 1 ? '' : 's'}
             </span>
           )}
-          {viewerCount !== null && viewerCount > 0 && (
-            <span style={{ color: NIGHT.accentGreen }}>{viewerCount} watching</span>
-          )}
-          {waitingCount !== null && waitingCount > 0 && (
-            <span style={{ color: NIGHT.accentAmber }}>{waitingCount} waiting</span>
-          )}
           <button type="button" onClick={onShowAllStops} style={styles.linkButton}>
             All stops
           </button>
         </div>
       </div>
+
+      {/* Live counts: pinned just above Done / Skip (outside the scroll area)
+          so the driver always sees them, even when the panel is short. */}
+      {(showViewers || showWaiting) && (
+        <div data-testid="nav-panel-live-counts" style={styles.liveCounts}>
+          {showViewers && (
+            <span style={{ color: NIGHT.accentGreen }}>{viewerCount} watching</span>
+          )}
+          {showWaiting && (
+            <span style={{ color: NIGHT.accentAmber }}>{waitingCount} waiting</span>
+          )}
+        </div>
+      )}
 
       {/* Skip undo notice: the skip only happens once this goes away. Pinned. */}
       {skipPending && (
@@ -423,6 +432,19 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: '0.8125rem',
     fontWeight: 700,
     color: NIGHT.textMuted,
+  },
+  // One small line (12px) so it costs little height on a phone.
+  liveCounts: {
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    columnGap: '0.875rem',
+    fontSize: '0.75rem',
+    lineHeight: 1.25,
+    fontWeight: 700,
+    whiteSpace: 'nowrap',
+    // Sit a little closer to the buttons than the panel's normal gap.
+    marginBottom: '-0.25rem',
   },
   linkButton: {
     marginLeft: 'auto',
