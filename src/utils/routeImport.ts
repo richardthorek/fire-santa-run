@@ -7,6 +7,7 @@
 
 import type { Route, Waypoint, GeoJSON } from '../types';
 import { BACKUP_FORMAT } from './routeExport';
+import { isValidTimeZone, timeZoneForRouteStart } from './timeZone';
 
 export interface ImportIssue {
   severity: 'error' | 'warning';
@@ -108,7 +109,8 @@ export function validateImportedRoute(raw: unknown): { route: Route | null; issu
     description: typeof obj.description === 'string' ? obj.description : undefined,
     date: typeof obj.date === 'string' && !Number.isNaN(Date.parse(obj.date)) ? obj.date : new Date().toISOString().slice(0, 10),
     startTime: typeof obj.startTime === 'string' ? obj.startTime : '18:00',
-    timeZone: typeof obj.timeZone === 'string' ? obj.timeZone : undefined,
+    // Keep a stored zone; otherwise take it from the start point.
+    timeZone: isValidTimeZone(obj.timeZone) ? obj.timeZone : timeZoneForRouteStart({ waypoints }),
     endTime: typeof obj.endTime === 'string' ? obj.endTime : undefined,
     status: status as Route['status'],
     waypoints,
@@ -233,6 +235,7 @@ export function parseGPX(content: string, fallbackName: string): ImportResult {
     name,
     date: new Date().toISOString().slice(0, 10),
     startTime: '18:00',
+    timeZone: timeZoneForRouteStart({ waypoints }),
     status: 'draft',
     waypoints,
     geometry: trackPoints.length >= 2 ? { type: 'LineString', coordinates: trackPoints } : undefined,
@@ -301,6 +304,7 @@ export function parseKML(content: string, fallbackName: string): ImportResult {
     name,
     date: new Date().toISOString().slice(0, 10),
     startTime: '18:00',
+    timeZone: timeZoneForRouteStart({ waypoints }),
     status: 'draft',
     waypoints,
     geometry: lineCoords.length >= 2 ? { type: 'LineString', coordinates: lineCoords } : undefined,

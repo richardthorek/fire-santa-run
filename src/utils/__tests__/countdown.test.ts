@@ -167,7 +167,7 @@ describe('formatRouteStartDateTime time zone', () => {
   it('shows the viewer zone first and the event zone in brackets when clocks differ', () => {
     // 16:30 in Adelaide (UTC+10:30 in December) is 17:00 in Sydney (UTC+11).
     const line = formatRouteStartDateTime('2026-12-24', '16:30', 'Australia/Adelaide', 'Australia/Sydney');
-    expect(line).toMatch(/^Thu,? 24 Dec 2026 at 5:00\s?pm AEDT \(4:30\s?pm ACDT in Adelaide\)$/);
+    expect(line).toMatch(/^Thu,? 24 Dec 2026 at 5:00\s?pm AEDT \(4:30\s?pm ACDT at the run\)$/);
   });
 
   it('omits the event zone when the viewer shares its clock time', () => {
@@ -175,9 +175,10 @@ describe('formatRouteStartDateTime time zone', () => {
     expect(line).not.toContain('(');
   });
 
-  it('names the event city, not the viewer, in brackets', () => {
+  it('names the event zone by its short name, with no city', () => {
     const line = formatRouteStartDateTime('2026-12-24', '16:30', 'Australia/Adelaide', 'Australia/Sydney');
-    expect(line).toContain('in Adelaide');
+    expect(line).toContain('ACDT');
+    expect(line).not.toMatch(/Adelaide|Sydney/);
   });
 });
 

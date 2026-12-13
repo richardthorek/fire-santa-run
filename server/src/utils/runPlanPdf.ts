@@ -566,7 +566,7 @@ export async function buildRunPlanPdf(input: RunPlanInput, mapImage: Buffer | nu
 
   // ---- Footer on every page ----
   const generated = (options.generatedAt ?? new Date()).toLocaleDateString('en-AU', {
-    day: 'numeric', month: 'long', year: 'numeric', timeZone: input.timeZone || 'Australia/Sydney',
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: input.timeZone || 'UTC',
   });
   const range = doc.bufferedPageRange();
   const total = range.count;

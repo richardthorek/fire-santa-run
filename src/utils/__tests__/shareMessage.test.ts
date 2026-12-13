@@ -9,24 +9,33 @@ describe('formatShareWhen', () => {
     expect(when).toContain('Thursday');
     expect(when).toContain('24 December 2026');
     expect(when).toMatch(/7:30\s?pm/i);
-    expect(when).toMatch(/AEDT|GMT\+11/);
-    expect(when).toContain('(Sydney time)');
+    expect(when).toMatch(/7:30\s?pm AEDT$/i);
+    expect(when).not.toContain('Sydney');
     expect(when).not.toMatch(/\b19:30\b/);
   });
 
   it('uses the route zone, not the device zone', () => {
     const when = formatShareWhen({ name: 'Run', date: '2026-12-24', startTime: '19:30', timeZone: 'Australia/Adelaide' });
-    expect(when).toMatch(/ACDT|GMT\+10:30/);
-    expect(when).toContain('(Adelaide time)');
+    expect(when).toMatch(/7:30\s?pm ACDT$/i);
+    expect(when).not.toContain('Adelaide');
   });
 
-  it('falls back to Sydney when the route has no zone', () => {
-    expect(formatShareWhen({ name: 'Run', date: '2026-12-24', startTime: '19:30' })).toContain('(Sydney time)');
+  it('names a non-Australian zone by its own short name, e.g. BST', () => {
+    const when = formatShareWhen({ name: 'Run', date: '2026-07-01', startTime: '17:00', timeZone: 'Europe/London' });
+    expect(when).toMatch(/at 5:00\s?pm BST$/i);
+  });
+
+  it('takes the zone from the start point when the route stores none', () => {
+    const when = formatShareWhen({
+      name: 'Run', date: '2026-12-24', startTime: '19:30',
+      waypoints: [{ coordinates: [138.6007, -34.9285], order: 0 }], // Adelaide
+    });
+    expect(when).toMatch(/7:30\s?pm ACDT$/i);
   });
 
   it('still names the zone when the date cannot be parsed', () => {
     const when = formatShareWhen({ name: 'Run', date: 'soon', startTime: '19:30', timeZone: 'Australia/Perth' });
-    expect(when).toBe('soon at 19:30 (Perth time)');
+    expect(when).toBe('soon at 19:30 AWST');
   });
 });
 
@@ -38,7 +47,8 @@ describe('buildShareMessage', () => {
     );
     const lines = text.split('\n');
     expect(lines[0]).toContain('Northside Santa Run');
-    expect(lines[1]).toMatch(/^When: Thursday 24 December 2026 at 7:30\s?pm (AEDT|GMT\+11) \(Sydney time\)$/i);
+    expect(lines[1]).toMatch(/^When: Thursday 24 December 2026 at 7:30\s?pm AEDT$/i);
+    expect(text).not.toContain('Sydney');
     expect(lines[2]).toBe(`Follow the run: ${LINK}`);
   });
 });

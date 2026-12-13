@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import PDFDocument from 'pdfkit';
-import { buildPosterPdf, buildQrPng, bandStops, loadPosterLogo, accentTextOnWhite, contrastRatio, type PosterInput } from '../posterPdf.js';
+import { buildPosterPdf, buildQrPng, bandStops, loadPosterLogo, accentTextOnWhite, contrastRatio, posterTimesHeading, type PosterInput } from '../posterPdf.js';
 
 const SYDNEY = 'Australia/Sydney';
 // 24 Dec 2026, 17:00 Sydney (AEDT, UTC+11)
@@ -14,7 +14,7 @@ function input(stopCount: number, nameLength = 20): PosterInput {
     routeName: 'Test Route - December 2026',
     dayLabel: 'Sunday 20 December',
     timeLabel: '5:30 pm AEDT',
-    zoneLabel: 'Sydney',
+    zoneLabel: 'AEDT',
     timeZone: SYDNEY,
     shareUrl: 'https://santa.stationkit.com.au/track/route_1797064218732_mskmxizhs',
     stops: Array.from({ length: stopCount }, (_, i) => ({
@@ -44,6 +44,14 @@ describe('bandStops', () => {
   it('keeps stops without an arrival time in a final unlabelled band', () => {
     const bands = bandStops([{ name: 'a', arrival: START }, { name: 'x' }], SYDNEY);
     expect(bands.at(-1)).toEqual({ label: '', stops: [{ name: 'x' }] });
+  });
+});
+
+describe('posterTimesHeading', () => {
+  it('names the zone by its short name, with no city and no "time" suffix', () => {
+    expect(posterTimesHeading('ACDT')).toBe('ROUGH RUN TIMES (ACDT)');
+    expect(posterTimesHeading('bst')).toBe('ROUGH RUN TIMES (BST)');
+    expect(posterTimesHeading('')).toBe('ROUGH RUN TIMES');
   });
 });
 

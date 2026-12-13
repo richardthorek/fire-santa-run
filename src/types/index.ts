@@ -58,7 +58,10 @@ export interface Route {
   description?: string;
   date: string;
   startTime: string;
-  /** IANA zone the start time is set in, e.g. 'Australia/Sydney'. */
+  /**
+   * IANA zone the start time is set in, e.g. 'Australia/Adelaide'. Set from
+   * the start point's coordinates; the organiser can override it.
+   */
   timeZone?: string;
   endTime?: string;
   status: RouteStatus;

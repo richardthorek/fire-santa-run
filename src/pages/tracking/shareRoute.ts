@@ -7,7 +7,7 @@ import { buildShareMessage } from '../../utils/shareMessage';
  * Closing the share sheet without sharing does nothing.
  */
 export async function shareRouteOrFallback(
-  route: Pick<Route, 'id' | 'name' | 'date' | 'startTime' | 'timeZone' | 'shareableLink'>,
+  route: Pick<Route, 'id' | 'name' | 'date' | 'startTime' | 'timeZone' | 'shareableLink'> & Partial<Pick<Route, 'waypoints'>>,
   openFallback: () => void,
 ): Promise<'native' | 'fallback' | 'cancelled'> {
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';

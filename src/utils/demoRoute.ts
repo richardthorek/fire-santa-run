@@ -10,7 +10,7 @@
 
 import type { Route, LocationBroadcast } from '../types';
 import { calculateDistance } from './navigation';
-import { DEFAULT_ROUTE_TIME_ZONE } from './countdown';
+import { routeTimeZone } from './timeZone';
 
 export const DEMO_ROUTE_ID = 'demo';
 
@@ -72,7 +72,8 @@ function zonedDateAndTime(epochMs: number, timeZone: string): { date: string; ti
  * zone — the header date, the start time and the stop times all agree.
  */
 export function createDemoRoute(now: number = Date.now()): Route {
-  const timeZone = DEFAULT_ROUTE_TIME_ZONE;
+  // The demo town's own zone, from its first stop.
+  const timeZone = routeTimeZone({ waypoints: DEMO_STOPS.slice(0, 1) });
   const fiveMinutes = 5 * 60_000;
   const startMs = Math.floor((now - 10 * 60_000) / fiveMinutes) * fiveMinutes;
   const { date, time } = zonedDateAndTime(startMs, timeZone);
