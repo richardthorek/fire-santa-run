@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import PDFDocument from 'pdfkit';
 import { buildPosterPdf, buildQrPng, bandStops, loadPosterLogo, accentTextOnWhite, contrastRatio, type PosterInput } from '../posterPdf.js';
 
 const SYDNEY = 'Australia/Sydney';
@@ -71,6 +72,38 @@ describe('buildPosterPdf', () => {
   it('keeps a 40-stop route with long street names on one A3 page', async () => {
     const pdf = await buildPosterPdf(input(40, 45), await buildQrPng(input(40).shareUrl));
     expect(pageCount(pdf)).toBe(1);
+  });
+
+  it('keeps one page when a single address is too long for a line', async () => {
+    const base = input(40);
+    base.stops[3] = { ...base.stops[3], name: '3 King Street and the whole of the Ricketts Place cul-de-sac behind the old school hall' };
+    const pdf = await buildPosterPdf(base, await buildQrPng(base.shareUrl), 'A4');
+    expect(pageCount(pdf)).toBe(1);
+  });
+
+  it('never wraps a stop address that was laid out as one line', async () => {
+    const streets = ['King Street', 'Ricketts Place', 'Gibraltar Street', 'Turallo Terrace', 'Majara Street', 'Butmaroo Street'];
+    const base = input(40);
+    base.stops = base.stops.map((stop, i) => ({ ...stop, name: `${(i * 8) % 60 + 1} ${streets[i % streets.length]}` }));
+    const names = new Set(base.stops.map(stop => stop.name));
+    const proto = PDFDocument.prototype as unknown as { text: (...args: unknown[]) => unknown };
+    const original = proto.text;
+    const wrapped: string[] = [];
+    proto.text = function (this: PDFKit.PDFDocument, ...args: unknown[]) {
+      const [text, , y] = args as [string, number, number];
+      const result = original.apply(this, args);
+      if (names.has(text) && this.y - y > this.currentLineHeight(true) * 1.5) wrapped.push(text);
+      return result;
+    };
+    try {
+      for (const size of ['A3', 'A4'] as const) {
+        const pdf = await buildPosterPdf(base, await buildQrPng(base.shareUrl), size);
+        expect(pageCount(pdf)).toBe(1);
+      }
+    } finally {
+      proto.text = original;
+    }
+    expect(wrapped).toEqual([]);
   });
 
   it('builds the poster with a theme colour and a logo', async () => {

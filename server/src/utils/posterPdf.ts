@@ -19,6 +19,26 @@ const WHITE = '#FFFFFF';
 /** Same as --santa-red: the accent when the brigade has no theme colour. */
 const DEFAULT_ACCENT = '#D8232A';
 const HAT_RED = '#D8232A';
+/** Helvetica's cap-height midpoint, in em below the line top PDFKit draws text from. */
+const CAP_MID = 0.36;
+
+/** One stop in the poster table: number badge, then address, at `x` within its line. */
+interface StopPiece {
+  num: string;
+  name: string;
+  x: number;
+  badgeW: number;
+  addrX: number;
+  addrW: number;
+  wrapW: number;
+  height: number;
+}
+
+interface StopLine {
+  pieces: StopPiece[];
+  width: number;
+  height: number;
+}
 
 export interface PosterStop {
   name: string;
@@ -380,15 +400,70 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
     const labels = bands.map(band => band.label || 'Time to be confirmed');
     const labelW = Math.max(...labels.map(label => widthOf(label, 'Helvetica-Bold', labelSize))) + padX * 2;
     const namesW = width - labelW - padX * 2;
+    // Each stop is a filled number badge, then its address; stops never split across lines.
+    const numSize = nameSize * 0.72;
+    const badgeH = nameSize * 1.25;
+    const badgeGap = nameSize * 0.35;
+    const sepW = widthOf('   ·   ', 'Helvetica', nameSize);
+    const textLineH = heightOf('X', 'Helvetica', nameSize, namesW);
+    const lineH = Math.max(badgeH, textLineH) + 3 * k;
     let n = 0;
     const rows = bands.map((band, i) => {
-      const names = band.stops.map(stop => `${++n}. ${stop.name}`).join('   ·   ');
-      const textH = Math.max(heightOf(names, 'Helvetica', nameSize, namesW), heightOf(labels[i], 'Helvetica-Bold', labelSize, labelW));
-      return { label: labels[i], names, height: textH + padY * 2 };
+      const lines: StopLine[] = [];
+      let line: StopLine | null = null;
+      for (const stop of band.stops) {
+        const num = String(++n);
+        const badgeW = Math.max(badgeH, widthOf(num, 'Helvetica-Bold', numSize) + badgeH * 0.5);
+        const addrX = badgeW + badgeGap;
+        const addrMax = namesW - addrX;
+        const addrW = Math.min(widthOf(stop.name, 'Helvetica', nameSize), addrMax);
+        // An address too long for one line wraps under itself, on a line of its own.
+        const addrH = heightOf(stop.name, 'Helvetica', nameSize, addrMax);
+        const height = addrH > textLineH * 1.5 ? lineH / 2 - CAP_MID * nameSize + addrH + 3 * k : lineH;
+        const piece: StopPiece = { num, name: stop.name, x: 0, badgeW, addrX, addrW, wrapW: addrMax, height };
+        const w = addrX + addrW;
+        if (line && line.width + sepW + w <= namesW && height === lineH && line.height === lineH) {
+          piece.x = line.width + sepW;
+          line.width = piece.x + w;
+          line.pieces.push(piece);
+        } else {
+          line = { pieces: [piece], width: w, height };
+          lines.push(line);
+        }
+      }
+      const namesH = lines.reduce((sum, l) => sum + l.height, 0);
+      const textH = Math.max(namesH, heightOf(labels[i], 'Helvetica-Bold', labelSize, labelW));
+      return { label: labels[i], lines, height: textH + padY * 2 };
     });
     const titleH = heightOf('X', 'Helvetica-Bold', 15 * s) + 6 * s;
     const headH = heightOf('X', 'Helvetica-Bold', headSize) + padY * 1.4;
-    return { labelSize, nameSize, padY, padX, headSize, labelW, namesW, rows, titleH, headH };
+    return { labelSize, nameSize, numSize, badgeH, sepW, lineH, padY, padX, headSize, labelW, namesW, rows, titleH, headH };
+  }
+
+  /** Draws one row's stops: accent number badges with white numbers, then the address in ink. */
+  function drawStops(m: ReturnType<typeof tableMetrics>, lines: StopLine[], left: number, top: number): void {
+    const badgeFill = accentText; // the accent darkened until white text on it reaches 4.5:1
+    const numColour = textOnAccent(badgeFill);
+    const capMid = CAP_MID;
+    let ly = top;
+    for (const line of lines) {
+      const cy = ly + m.lineH / 2;
+      line.pieces.forEach((p, j) => {
+        const x = left + p.x;
+        if (j > 0) {
+          doc.fillColor(MUTED).font('Helvetica').fontSize(m.nameSize)
+            .text('·', x - (m.sepW + widthOf('·', 'Helvetica', m.nameSize)) / 2, cy - capMid * m.nameSize, { lineBreak: false });
+        }
+        doc.roundedRect(x, cy - m.badgeH / 2, p.badgeW, m.badgeH, m.badgeH / 2).fill(badgeFill);
+        doc.fillColor(numColour).font('Helvetica-Bold').fontSize(m.numSize)
+          .text(p.num, x + (p.badgeW - widthOf(p.num, 'Helvetica-Bold', m.numSize)) / 2, cy - capMid * m.numSize, { lineBreak: false });        // PDFKit wraps whenever a width is given, even with lineBreak: false, and its wrapper can
+        // break a string that widthOf says fits. A piece measured as one line is drawn with no
+        // width, so it can never wrap into the row below; only pieces laid out as wrapped get one.
+        const textOpts = p.height > m.lineH ? { width: p.wrapW } : { lineBreak: false };
+        doc.fillColor(INK).font('Helvetica').fontSize(m.nameSize).text(p.name, x + p.addrX, cy - capMid * m.nameSize, textOpts);
+      });
+      ly += line.height;
+    }
   }
 
   function measureTable(fit: number): number {
@@ -429,7 +504,7 @@ export async function buildPosterPdf(input: PosterInput, qrPng: Buffer, size: Po
       if (i % 2 === 1) doc.rect(MARGIN, ty, width, row.height).fill(pale);
       if (i > 0) doc.moveTo(MARGIN, ty).lineTo(MARGIN + width, ty).lineWidth(0.6 * s).strokeColor(RULE).stroke();
       doc.fillColor(INK).font('Helvetica-Bold').fontSize(m.labelSize).text(row.label, MARGIN + m.padX, ty + m.padY, { width: m.labelW - m.padX });
-      doc.fillColor(INK).font('Helvetica').fontSize(m.nameSize).text(row.names, MARGIN + m.labelW + m.padX, ty + m.padY, { width: m.namesW });
+      drawStops(m, row.lines, MARGIN + m.labelW + m.padX, ty + m.padY);
       ty += row.height;
     });
     doc.moveTo(MARGIN + m.labelW, sectionTop + m.headH).lineTo(MARGIN + m.labelW, ty).lineWidth(0.6 * s).strokeColor(RULE).stroke();
