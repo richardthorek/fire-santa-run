@@ -5,6 +5,7 @@ import type { Route } from '../types';
 import { getRunReadiness, formatRouteDateTime } from '../utils/routeHelpers';
 import { formatCountdownCompact, getCountdownTime } from '../utils/countdown';
 import { getApiAuthHeaders } from '../auth/apiToken';
+import { downloadRunPlanPdf } from '../utils/runPlanDownload';
 import './NextRunStrip.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -24,29 +25,6 @@ async function requestRunPlanEmail(route: Route, to?: string): Promise<PlanEmail
     return { status: 'sent', message: `Sent to ${body.to}.` };
   } catch {
     return { status: 'error', message: 'The plan could not be sent. Check your connection and try again.' };
-  }
-}
-
-/** Downloads the run plan PDF through the browser, with the sign-in header. */
-async function downloadRunPlanPdf(route: Route): Promise<PlanEmailState> {
-  try {
-    const response = await fetch(
-      `${API_BASE_URL}/routes/${encodeURIComponent(route.id)}/run-plan.pdf?brigadeId=${encodeURIComponent(route.brigadeId)}`,
-      { headers: await getApiAuthHeaders() },
-    );
-    if (!response.ok) return { status: 'error', message: 'The PDF could not be made. Try again.' };
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${route.name || 'run'}-run-plan.pdf`.replace(/[^A-Za-z0-9 ._-]+/g, '');
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    return { status: 'sent', message: 'PDF downloaded. Print it for the truck.' };
-  } catch {
-    return { status: 'error', message: 'The PDF could not be made. Check your connection and try again.' };
   }
 }
 
@@ -154,7 +132,8 @@ export function NextRunStrip({ route, onShare }: NextRunStripProps) {
             disabled={busy}
             onClick={async () => {
               setPlanEmail({ status: 'sending' });
-              setPlanEmail(await downloadRunPlanPdf(route));
+              const result = await downloadRunPlanPdf(route);
+              setPlanEmail({ status: result.ok ? 'sent' : 'error', message: result.message });
             }}
           >
             <Download size={18} aria-hidden="true" /> Download PDF

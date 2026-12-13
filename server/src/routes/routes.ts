@@ -510,7 +510,8 @@ routesRouter.post('/:id/run-plan-email', async (c) => {
 
     const client = await getTableClient(ROUTES_TABLE);
     const route = entityToRoute(await client.getEntity(body.brigadeId, c.req.param('id')));
-    const plan = await buildPlan(route as any);
+    const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(body.brigadeId, body.brigadeId).catch(() => null) as any;
+    const plan = await buildPlan({ ...(route as any), brigadeName: brigadeEntity?.name || undefined });
     const result = await sendPlan(plan, to);
     if (!result.sent) return c.json({ error: 'Not sent', message: result.reason }, 502);
     return c.json({ sent: true, to }, 200);
@@ -567,7 +568,11 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
   }
 });
 
-/** The same plan as a PDF download, for the truck's clipboard. */
+/**
+ * The printed run plan as a PDF: A3 portrait by default, `?size=A4` for the
+ * same layout scaled to A4. The route page's print action and the dashboard's
+ * download both use it.
+ */
 routesRouter.get('/:id/run-plan.pdf', async (c) => {
   try {
     const authResult = await validateToken(c.req.raw);
@@ -580,8 +585,10 @@ routesRouter.get('/:id/run-plan.pdf', async (c) => {
 
     const client = await getTableClient(ROUTES_TABLE);
     const route = entityToRoute(await client.getEntity(brigadeId, c.req.param('id')));
-    const plan = await buildPlan(route as any);
-    const filename = `${(route.name || 'run').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'run'}-run-plan.pdf`;
+    const size = (c.req.query('size') || '').toUpperCase() === 'A4' ? 'A4' : 'A3';
+    const brigadeEntity = await (await getTableClient(BRIGADES_TABLE)).getEntity(brigadeId, brigadeId).catch(() => null) as any;
+    const plan = await buildPlan({ ...(route as any), brigadeName: brigadeEntity?.name || undefined }, { size });
+    const filename = `${(route.name || 'run').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'run'}-run-plan-${size}.pdf`;
     return new Response(new Uint8Array(plan.pdf), {
       status: 200,
       headers: {
