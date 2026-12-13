@@ -282,7 +282,7 @@
 /* ===== Desktop: map | side column ===== */
 .rd--desktop .rd-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) var(--route-side-panel-width, 380px);
 }
 .rd--desktop .rd-map { position: relative; inset: auto; grid-column: 1; min-height: 0; }
 .rd--desktop .rd-panel {

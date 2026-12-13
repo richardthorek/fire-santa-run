@@ -52,8 +52,8 @@ function PageLoader() {
 const updateBannerStyle: CSSProperties = {
   position: 'fixed',
   bottom: '1rem',
-  left: '50%',
-  transform: 'translateX(-50%)',
+  // Horizontal position comes from .update-banner in index.css, which moves
+  // it clear of the tracker's desktop side column.
   backgroundColor: 'var(--ink)',
   color: 'var(--snow)',
   padding: '0.75rem 1.25rem',
@@ -127,7 +127,7 @@ function App() {
     <BrowserRouter>
       {/* Service Worker Update Banner */}
       {isUpdateAvailable && (
-        <div style={updateBannerStyle}>
+        <div className="update-banner" style={updateBannerStyle}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
             <Gift size={18} aria-hidden="true" />
             A new version is available!

@@ -16,6 +16,11 @@ interface TrackingSheetProps {
   floating?: ReactNode;
   /** The open sheet's scrolling content: stops, progress, notes, legal. */
   children: ReactNode;
+  /**
+   * 'sheet' (default): the phone bottom sheet. 'side': the desktop column
+   * beside the map, always open, with no grabber or stops toggle.
+   */
+  layout?: 'sheet' | 'side';
 }
 
 /** Movement (px) below which a press on the grabber counts as a tap. */
@@ -42,7 +47,80 @@ interface DragState {
  * grabber or the status line can be dragged up or down. A drag snaps to
  * collapsed or expanded at the midpoint.
  */
-export function TrackingSheet({ open, onToggle, status, stopsSummary, actions, afterActions, floating, children }: TrackingSheetProps) {
+export function TrackingSheet(props: TrackingSheetProps) {
+  return props.layout === 'side' ? <TrackingSidePanel {...props} /> : <TrackingBottomSheet {...props} />;
+}
+
+/**
+ * Desktop: the same content as a fixed column on the right of the map, as on
+ * the organiser's route page (map | details column, the column on the right,
+ * the same width). It sits below the header, which spans both. The status
+ * line and the stops heading stay at the top, the stop list scrolls and the
+ * buttons stay pinned at the bottom.
+ */
+function TrackingSidePanel({ status, stopsSummary, actions, afterActions, floating, children }: TrackingSheetProps) {
+  return (
+    <section
+      aria-label="Santa run status"
+      className="tracking-panel"
+      data-map-inset="right"
+      style={{
+        position: 'absolute',
+        top: 'calc(56px + env(safe-area-inset-top, 0px))',
+        right: 0,
+        bottom: 0,
+        width: 'var(--route-side-panel-width, 380px)',
+        zIndex: 1000,
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        padding: '0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+        background: 'var(--surface-raised)',
+        color: 'var(--ink, var(--neutral-900))',
+        borderLeft: '1px solid var(--border-color, var(--hairline))',
+        fontFamily: 'var(--font-body)',
+      }}
+    >
+      {/* Follow Santa floats over the map, just left of the column. */}
+      {floating && (
+        <div style={{ position: 'absolute', bottom: '1.5rem', right: 'calc(100% + 0.75rem)' }}>{floating}</div>
+      )}
+
+      <div style={{ flexShrink: 0 }}>{status}</div>
+
+      <h2
+        style={{
+          flexShrink: 0,
+          minHeight: '48px',
+          margin: 0,
+          display: 'flex',
+          alignItems: 'center',
+          borderTop: '1px solid var(--border-color, rgba(0,0,0,0.1))',
+          borderBottom: '1px solid var(--border-color, rgba(0,0,0,0.1))',
+          fontSize: '0.875rem',
+          fontWeight: 400,
+          color: 'var(--ink, var(--neutral-900))',
+        }}
+      >
+        <span style={{ minWidth: 0, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {stopsSummary}
+        </span>
+      </h2>
+
+      <div
+        id="tracking-sheet-content"
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', paddingBottom: '0.5rem' }}
+      >
+        {children}
+      </div>
+
+      <div className="tracking-sheet-actions" style={{ flexShrink: 0, display: 'flex', gap: '0.625rem' }}>{actions}</div>
+      {afterActions}
+    </section>
+  );
+}
+
+function TrackingBottomSheet({ open, onToggle, status, stopsSummary, actions, afterActions, floating, children }: TrackingSheetProps) {
   const sheetRef = useRef<HTMLElement>(null);
   const collapsedHeightRef = useRef(FALLBACK_COLLAPSED_HEIGHT);
   const dragRef = useRef<DragState | null>(null);
