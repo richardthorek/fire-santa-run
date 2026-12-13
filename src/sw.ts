@@ -188,6 +188,14 @@ setCatchHandler(async ({ request }) => {
   return Response.error();
 });
 
+// Take control of open pages as soon as this worker activates. Without this,
+// a worker that skipped waiting would activate but not control the page, so
+// workbox-window's `controlling` event never fires and the app never reloads
+// into the new version (see useServiceWorker).
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 // Handle skip-waiting messages from the app
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
