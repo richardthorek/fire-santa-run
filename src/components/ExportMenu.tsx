@@ -1,14 +1,15 @@
 /**
- * ExportMenu — modal offering JSON / CSV / KML downloads (and a print-friendly
- * summary for a single route). Used from RouteDetail (single route) and the
- * Dashboard (bulk export of all brigade routes).
+ * ExportMenu — modal offering JSON / CSV / KML downloads, and for a single
+ * route the printed run plan (the server-built A3 PDF, or A4). Used from
+ * RouteDetail (single route) and the Dashboard (bulk export of all brigade routes).
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDialog } from './ui/dialogContext';
 import type { Route } from '../types';
 import type { Brigade } from '../storage/types';
-import { exportRoute, exportRoutes, openPrintableRouteSummary } from '../utils/routeExport';
+import { exportRoute, exportRoutes } from '../utils/routeExport';
+import { downloadRunPlanPdf, type RunPlanPaper } from '../utils/runPlanDownload';
 import { COLORS, Z_INDEX } from '../utils/constants';
 
 export interface ExportMenuProps {
@@ -31,6 +32,19 @@ export function ExportMenu({ route, routes, brigade, onClose }: ExportMenuProps)
   const dialogRef = useRef<HTMLDivElement>(null);
   const isBulk = !route;
   const count = isBulk ? (routes?.length ?? 0) : 1;
+  const [planBusy, setPlanBusy] = useState<RunPlanPaper | null>(null);
+
+  const handleRunPlan = async (size: RunPlanPaper) => {
+    if (!route || planBusy) return;
+    setPlanBusy(size);
+    const result = await downloadRunPlanPdf(route, size);
+    setPlanBusy(null);
+    if (result.ok) {
+      onClose();
+    } else {
+      await dialog.alert(result.message);
+    }
+  };
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -119,29 +133,42 @@ export function ExportMenu({ route, routes, brigade, onClose }: ExportMenuProps)
           ))}
 
           {route && (
-            <button
-              onClick={async () => {
-                const opened = openPrintableRouteSummary(route, brigade);
-                onClose();
-                if (!opened) {
-                  await dialog.alert('Your browser blocked the print window. Allow pop-ups for this site, then try again.');
-                }
-              }}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '0.75rem',
-                padding: '0.875rem 1rem', textAlign: 'left',
-                background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
-                color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer',
-              }}
-            >
-              <span style={{ fontSize: '1.5rem' }} aria-hidden="true">🖨️</span>
-              <span>
-                <span style={{ display: 'block', fontWeight: 600 }}>Print / save as PDF</span>
-                <span style={{ display: 'block', fontSize: '0.8rem', opacity: 0.9 }}>
-                  Route summary with map, stops and instructions
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <button
+                onClick={() => handleRunPlan('A3')}
+                disabled={planBusy !== null}
+                aria-busy={planBusy === 'A3'}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '0.75rem',
+                  padding: '0.875rem 1rem', textAlign: 'left',
+                  background: `linear-gradient(135deg, ${COLORS.christmasGreenText} 0%, ${COLORS.christmasGreenDeep} 100%)`,
+                  color: 'white', border: 'none', borderRadius: '12px',
+                  cursor: planBusy ? 'progress' : 'pointer', opacity: planBusy && planBusy !== 'A3' ? 0.7 : 1,
+                }}
+              >
+                <span style={{ fontSize: '1.5rem' }} aria-hidden="true">🖨️</span>
+                <span>
+                  <span style={{ display: 'block', fontWeight: 600 }}>
+                    {planBusy === 'A3' ? 'Making the run plan…' : 'Print the run plan (A3 PDF)'}
+                  </span>
+                  <span style={{ display: 'block', fontSize: '0.8rem', opacity: 0.9 }}>
+                    Full-page map, stops with room for notes, turn by turn
+                  </span>
                 </span>
-              </span>
-            </button>
+              </button>
+              <button
+                onClick={() => handleRunPlan('A4')}
+                disabled={planBusy !== null}
+                aria-busy={planBusy === 'A4'}
+                style={{
+                  alignSelf: 'flex-start', minHeight: '44px', padding: '0.5rem 0.75rem',
+                  background: 'none', border: 'none', color: COLORS.neutral900,
+                  textDecoration: 'underline', cursor: planBusy ? 'progress' : 'pointer', fontSize: '0.9rem',
+                }}
+              >
+                {planBusy === 'A4' ? 'Making the A4 version…' : 'No A3 printer? Download the A4 version'}
+              </button>
+            </div>
           )}
         </div>
       </div>

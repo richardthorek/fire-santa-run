@@ -34,6 +34,8 @@ export function isDueForAutoEmail(entity: Record<string, unknown>, now: number):
 function entityToPlanSource(entity: Record<string, unknown>): RoutePlanSource {
   return {
     name: typeof entity.name === 'string' ? entity.name : undefined,
+    distance: typeof entity.distance === 'number' ? entity.distance : undefined,
+    estimatedDuration: typeof entity.estimatedDuration === 'number' ? entity.estimatedDuration : undefined,
     date: String(entity.date ?? ''),
     startTime: String(entity.startTime ?? '00:00'),
     timeZone: typeof entity.timeZone === 'string' && entity.timeZone ? entity.timeZone : undefined,

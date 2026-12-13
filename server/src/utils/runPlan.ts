@@ -7,17 +7,34 @@
 /** Encoded-polyline precision Mapbox's Static Images API expects. */
 const POLYLINE_PRECISION = 1e5;
 
-/** Keep the static map URL well under the API's length limit. */
-const MAX_MAP_POINTS = 240;
+/**
+ * The Static Images API refuses requests longer than 8,192 characters
+ * (docs.mapbox.com/api/maps/static-images, "Shorten Static Images API
+ * requests"). Stay a little under it.
+ */
+export const MAX_STATIC_URL_LENGTH = 8000;
 
 /** Mapbox pin labels run 1–99, so the plan shows at most this many stops on the map. */
-const MAX_MAP_STOPS = 60;
+export const MAX_MAP_STOPS = 60;
+
+/**
+ * The map request for the printed plan. Width and height are each limited to
+ * 1–1280 by the API; @2x doubles the pixels, so this returns 1960 x 2560 px,
+ * about 230 dpi across the map area of an A3 page (portrait, same aspect as the
+ * map box on page 1). The large logical size also makes `auto` choose a closer
+ * zoom, so streets and street names are drawn.
+ */
+export const MAP_IMAGE_SIZE = { width: 980, height: 1280 } as const;
+
+/** Padding (logical px) between the outermost pin or path point and the map edge. */
+const MAP_PADDING = 48;
 
 export interface PlanStop {
   name: string;
   address?: string;
   coordinates: [number, number];
   plannedTime?: string;
+  notes?: string;
 }
 
 export interface PlanStep {
@@ -27,9 +44,16 @@ export interface PlanStep {
 
 export interface RunPlanInput {
   name: string;
+  brigadeName?: string;
   date: string;
   startTime: string;
   timeZoneLabel?: string;
+  /** IANA zone of the run, used for the "generated on" date. */
+  timeZone?: string;
+  /** Total route distance in metres, when the route has been optimised. */
+  distanceMetres?: number;
+  /** Estimated duration in seconds, when known. */
+  durationSeconds?: number;
   stops: PlanStop[];
   geometry?: { coordinates: [number, number][] };
   steps: PlanStep[];
@@ -60,29 +84,126 @@ export function encodePolyline(points: [number, number][]): string {
   return out;
 }
 
-/** Evenly thins a path to at most `max` points, always keeping the last one. */
-export function samplePath(points: [number, number][], max: number = MAX_MAP_POINTS): [number, number][] {
-  if (points.length <= max) return points;
-  const step = (points.length - 1) / (max - 1);
-  const sampled: [number, number][] = [];
-  for (let i = 0; i < max - 1; i += 1) sampled.push(points[Math.round(i * step)]);
-  sampled.push(points[points.length - 1]);
-  return sampled;
+/**
+ * Douglas-Peucker simplification. Keeps corners and turns, drops points that lie
+ * (within `toleranceMetres`) on the straight line between their neighbours, so
+ * the path still follows the roads. Distances use a local equirectangular
+ * projection, which is accurate at the scale of a town run.
+ */
+export function simplifyPath(points: [number, number][], toleranceMetres: number): [number, number][] {
+  if (points.length <= 2 || toleranceMetres <= 0) return dedupe(points);
+  const meanLat = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+  const mPerDegLat = 111_320;
+  const mPerDegLng = 111_320 * Math.cos((meanLat * Math.PI) / 180);
+  const xy = points.map(([lng, lat]) => [lng * mPerDegLng, lat * mPerDegLat] as const);
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  const tolSq = toleranceMetres * toleranceMetres;
+  while (stack.length) {
+    const [first, last] = stack.pop()!;
+    const [ax, ay] = xy[first];
+    const [bx, by] = xy[last];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let maxDist = -1;
+    let index = -1;
+    for (let i = first + 1; i < last; i += 1) {
+      const [px, py] = xy[i];
+      let t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      const ex = px - (ax + t * dx);
+      const ey = py - (ay + t * dy);
+      const d = ex * ex + ey * ey;
+      if (d > maxDist) { maxDist = d; index = i; }
+    }
+    if (index !== -1 && maxDist > tolSq) {
+      keep[index] = 1;
+      stack.push([first, index], [index, last]);
+    }
+  }
+  return dedupe(points.filter((_, i) => keep[i] === 1));
 }
 
-/** Mapbox Static Images URL: the route as a violet line, every stop numbered. */
-export function buildStaticMapUrl(input: RunPlanInput, accessToken: string): string | null {
-  const path = input.geometry?.coordinates ?? input.stops.map(s => s.coordinates);
+/** Drops consecutive points that encode to the same 1e-5 degree position. */
+function dedupe(points: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  let prev = '';
+  for (const p of points) {
+    const key = `${Math.round(p[0] * POLYLINE_PRECISION)},${Math.round(p[1] * POLYLINE_PRECISION)}`;
+    if (key !== prev) out.push(p);
+    prev = key;
+  }
+  return out;
+}
+
+export interface StaticMapRequest {
+  url: string;
+  /** Points in the route geometry before simplification. */
+  pointsBefore: number;
+  /** Points drawn on the map after simplification. */
+  pointsAfter: number;
+  /** Douglas-Peucker tolerance used, in metres (0 means no simplification was needed). */
+  toleranceMetres: number;
+}
+
+/**
+ * The Mapbox Static Images request for the run: the route as a violet line, every
+ * stop numbered (first 60). The route line is simplified with the smallest
+ * Douglas-Peucker tolerance whose URL fits under MAX_STATIC_URL_LENGTH, found by
+ * binary search, so it follows the streets instead of cutting across blocks.
+ * Built and fetched on the server only: the token never reaches the browser.
+ */
+export function buildStaticMapRequest(input: RunPlanInput, accessToken: string): StaticMapRequest | null {
+  const path = (input.geometry?.coordinates?.length ?? 0) >= 2
+    ? input.geometry!.coordinates
+    : input.stops.map(s => s.coordinates);
   if (path.length < 2) return null;
-  const overlays: string[] = [];
-  const line = samplePath(path as [number, number][]);
-  overlays.push(`path-4+7C3AED-0.9(${encodeURIComponent(encodePolyline(line))})`);
-  input.stops.slice(0, MAX_MAP_STOPS).forEach((stop, index) => {
+
+  const round5 = (n: number) => Math.round(n * POLYLINE_PRECISION) / POLYLINE_PRECISION;
+  const pins = input.stops.slice(0, MAX_MAP_STOPS).map((stop, index) => {
     const colour = index === 0 ? '1E9E62' : 'D8232A';
     const [lng, lat] = stop.coordinates;
-    overlays.push(`pin-s-${index + 1}+${colour}(${lng},${lat})`);
+    return `pin-s-${index + 1}+${colour}(${round5(lng)},${round5(lat)})`;
   });
-  return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${overlays.join(',')}/auto/800x500@2x?padding=50&access_token=${encodeURIComponent(accessToken)}`;
+  const { width, height } = MAP_IMAGE_SIZE;
+  const urlFor = (line: [number, number][]) => {
+    const overlay = [`path-4+7C3AED-0.85(${encodeURIComponent(encodePolyline(line))})`, ...pins].join(',');
+    return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${overlay}/auto/${width}x${height}@2x?padding=${MAP_PADDING}&access_token=${encodeURIComponent(accessToken)}`;
+  };
+
+  const raw = dedupe(path as [number, number][]);
+  let best = raw;
+  let tolerance = 0;
+  if (urlFor(raw).length > MAX_STATIC_URL_LENGTH) {
+    // Smallest tolerance (to 0.1 m) that fits. Larger tolerance never adds points.
+    let lo = 0;
+    let hi = 1;
+    while (urlFor(simplifyPath(raw, hi)).length > MAX_STATIC_URL_LENGTH && hi < 50_000) hi *= 2;
+    best = simplifyPath(raw, hi);
+    tolerance = hi;
+    while (hi - lo > 0.1) {
+      const mid = (lo + hi) / 2;
+      const candidate = simplifyPath(raw, mid);
+      if (urlFor(candidate).length <= MAX_STATIC_URL_LENGTH) {
+        hi = mid;
+        best = candidate;
+        tolerance = mid;
+      } else {
+        lo = mid;
+      }
+    }
+  }
+  const url = urlFor(best);
+  if (url.length > MAX_STATIC_URL_LENGTH) return null;
+  return { url, pointsBefore: path.length, pointsAfter: best.length, toleranceMetres: tolerance };
+}
+
+/** The Static Images URL alone; see buildStaticMapRequest. */
+export function buildStaticMapUrl(input: RunPlanInput, accessToken: string): string | null {
+  return buildStaticMapRequest(input, accessToken)?.url ?? null;
 }
 
 /** Escapes text that comes from the organiser before it goes into HTML. */
