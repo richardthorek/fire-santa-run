@@ -7,7 +7,7 @@ import { guardTextContent } from '../utils/moderation.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
 import { fromChunkedProps, toChunkedProps } from '../utils/chunkedJson.js';
 import { buildPlan, sendPlan, isPlausibleEmail } from '../utils/runPlanService.js';
-import { buildPosterPdf, buildQrPng } from '../utils/posterPdf.js';
+import { buildPosterPdf, buildQrPng, loadPosterLogo } from '../utils/posterPdf.js';
 import { zonedDateTimeToEpoch } from '../utils/zonedTime.js';
 import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
@@ -548,11 +548,15 @@ routesRouter.get('/:id/poster.pdf', async (c) => {
       timeLabel,
       zoneLabel: zone.split('/').pop()?.replace(/_/g, ' ') ?? zone,
       shareUrl,
+      timeZone: zone,
+      themeColor: typeof brigadeEntity?.themeColor === 'string' ? brigadeEntity.themeColor : undefined,
+      // Best effort: https or data: PNG/JPEG only, capped and time-limited; no logo on any failure.
+      logo: await loadPosterLogo(brigadeEntity?.logo),
       stops: (route.waypoints || []).map((wp: any, index: number) => ({
         name: wp.name || `Stop ${index + 1}`,
-        plannedTime: wp.estimatedArrival ? new Date(wp.estimatedArrival).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: zone }) : undefined,
+        arrival: wp.estimatedArrival ? new Date(wp.estimatedArrival).getTime() : undefined,
       })),
-    }, await buildQrPng(shareUrl));
+    }, await buildQrPng(shareUrl), c.req.query('size') === 'A4' ? 'A4' : 'A3');
     const filename = `${(route.name || 'poster').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'poster'}-poster.pdf`;
     return new Response(new Uint8Array(pdf), {
       status: 200,
