@@ -42,8 +42,9 @@ interface WebPubSubConnectionState {
   error: string | null;
   viewerCount: number | null;
   /**
-   * Aggregated waiting-spot pins from opt-in viewers — only ever populated for
-   * the broadcaster (navigator) role; the server never sends this to viewers.
+   * Aggregated waiting-spot cells from opt-in viewers (k-anonymous, counts
+   * only). Sent to both the navigator and public viewers; for viewers `total`
+   * is the sum of the visible cells.
    */
   viewerPins: { cells: ViewerPinsMessage['cells']; total: number } | null;
   /** Live run status pushed from the navigator (null until one is received). */

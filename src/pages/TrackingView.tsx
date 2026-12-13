@@ -23,6 +23,7 @@ import {
   frameRoute,
 } from '../hooks/tracking';
 import { ShareModal, SEO, ThankYouOverlay } from '../components';
+import { addOrUpdateWaitingSpots, waitingSpotRouteLine } from '../components/map/waitingSpotLayer';
 import {
   TrackingLoadingScreen,
   TrackingNotFoundScreen,
@@ -306,7 +307,16 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     onRouteUpdate: handleRouteUpdate,
     enabled: !offline,
   });
-  const { error: connectionError, viewerCount, runStatus, runStatusMessage } = webPubSub;
+  const { error: connectionError, viewerCount, runStatus, runStatusMessage, viewerPins } = webPubSub;
+
+  // "Families waiting here": the same numbered elf markers the driver sees,
+  // snapped onto the route. Counts only, from k-anonymous cells.
+  const waitingCells = viewerPins?.cells;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded) return;
+    addOrUpdateWaitingSpots(map, waitingCells ?? [], waitingSpotRouteLine(displayGeometry, route?.waypoints));
+  }, [mapRef, mapLoaded, waitingCells, displayGeometry, route?.waypoints]);
   const isReconnecting = useIsReconnecting(webPubSub, offline);
 
   useDemoSimulator({

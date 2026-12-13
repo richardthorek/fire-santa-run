@@ -11,6 +11,7 @@ import type { GeoJSON as AppGeoJSON, Route } from '../types';
 import type { GeolocationCoordinates } from '../hooks/useGeolocation';
 import { escapeHtml } from '../utils/htmlEscape';
 import type { CameraPadding } from '../utils/navigatorLayout';
+import { addOrUpdateWaitingSpots, waitingSpotRouteLine } from './map/waitingSpotLayer';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 mapboxgl.accessToken = MAPBOX_TOKEN;
@@ -26,8 +27,8 @@ export interface NavigationMapProps {
   currentStopId?: string | null;
   /**
    * Coarsened, aggregated "families waiting here" cells from opt-in viewers.
-   * Rendered as soft circles sized by how many viewers snapped to each ~110m
-   * grid square — never individual viewer positions.
+   * Drawn as numbered elf markers snapped onto the route — counts only,
+   * never individual viewer positions.
    */
   viewerCells?: { lng: number; lat: number; count: number }[];
   /**
@@ -195,41 +196,12 @@ export function NavigationMap({
     });
   }, [mapLoaded, route.waypoints, completedWaypointIds, skippedWaypointIds, currentStopId]);
 
-  // "Families waiting here" heat cells — soft circles under everything else.
+  // "Families waiting here": numbered elf markers snapped onto the route.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoaded) return;
-
-    const data: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: viewerCells.map(cell => ({
-        type: 'Feature',
-        properties: { count: cell.count },
-        geometry: { type: 'Point', coordinates: [cell.lng, cell.lat] },
-      })),
-    };
-
-    const existing = map.getSource('viewer-pins') as mapboxgl.GeoJSONSource | undefined;
-    if (existing) {
-      existing.setData(data);
-      return;
-    }
-
-    map.addSource('viewer-pins', { type: 'geojson', data });
-    map.addLayer({
-      id: 'viewer-pins',
-      type: 'circle',
-      source: 'viewer-pins',
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 7, 10, 22],
-        'circle-color': '#FFA726',
-        'circle-opacity': 0.3,
-        'circle-stroke-color': '#F57C00',
-        'circle-stroke-width': 1.5,
-        'circle-stroke-opacity': 0.6,
-      },
-    });
-  }, [mapLoaded, viewerCells]);
+    addOrUpdateWaitingSpots(map, viewerCells, waitingSpotRouteLine(route.geometry, route.waypoints));
+  }, [mapLoaded, viewerCells, route.geometry, route.waypoints]);
 
   // "You are here" heading arrow — like a phone nav app. The map turns so the
   // direction of travel is up; the arrow stays pointing up the screen.
