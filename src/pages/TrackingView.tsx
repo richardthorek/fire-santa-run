@@ -182,7 +182,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     mySpotEta,
   } = useViewerPin({ mapRef, currentLocation, displayGeometry });
 
-  const { pushPublicKey, pushEnv, notifyState, notifyError, handleNotifyMe } = usePushNotifications(routeId);
+  const { pushPublicKey, pushEnv, notifyState, notifyError, handleNotifyMe, handleTurnOff, turningOff } = usePushNotifications(routeId);
 
   useRouteOverlays({
     mapRef,
@@ -680,6 +680,8 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
               notifyState={notifyState}
               notifyError={notifyError}
               onNotifyMe={handleNotifyMe}
+              turningOff={turningOff}
+              onTurnOff={handleTurnOff}
             />
 
             {connectionError && (
