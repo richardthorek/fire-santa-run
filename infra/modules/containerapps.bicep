@@ -49,10 +49,10 @@ param minReplicas int = 0
 @maxValue(1)
 param maxReplicas int = 1
 
-@description('Seconds the app stays warm after its last request before scaling from the final replica to 0. Applies only to scale-in to zero. Default 3600 (1 hour) so an idle gap between runs does not cold-start the next viewer.')
+@description('Seconds the app stays warm after its last request before scaling from the final replica to 0. Applies only to scale-in to zero. Default 14400 (4 hours) so a day of activity keeps the app warm and it sleeps once traffic stops.')
 @minValue(60)
-@maxValue(7200)
-param cooldownPeriod int = 3600
+@maxValue(14400)
+param cooldownPeriod int = 14400
 
 @description('Container image to deploy. Defaults to a public placeholder so the first `az deployment sub create` succeeds before CI has pushed a real image; CD then runs `az containerapp update --image ...`.')
 param containerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
