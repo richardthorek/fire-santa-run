@@ -31,6 +31,7 @@ import {
   incrementRetryCount,
   deduplicateActions,
   enqueueAction,
+  QUEUE_CHANGED_EVENT,
 } from '../storage/syncQueue';
 import type { SyncAction } from '../storage/syncQueue';
 import type { Route } from '../types';
@@ -46,6 +47,9 @@ const MAX_RETRY_COUNT = 3;
  * to fully stabilise before making outbound API calls.
  */
 const RECONNECT_DELAY_MS = 500;
+
+/** How often to try again while online with actions still waiting. */
+const PENDING_RETRY_MS = 30_000;
 
 export interface SyncQueueState {
   /** Number of actions currently waiting (and still being retried) in the queue. */
@@ -94,6 +98,8 @@ export function useSyncQueue(): SyncQueueState {
   // over from a previous session).
   useEffect(() => {
     refreshCount();
+    window.addEventListener(QUEUE_CHANGED_EVENT, refreshCount);
+    return () => window.removeEventListener(QUEUE_CHANGED_EVENT, refreshCount);
   }, [refreshCount]);
 
   const processQueue = useCallback(async () => {
@@ -186,6 +192,18 @@ export function useSyncQueue(): SyncQueueState {
       return () => clearTimeout(timer);
     }
   }, [isOnline, processQueue]);
+
+  // An action can also be queued while online (a save that failed on patchy
+  // signal), or be left from a closed app. Neither sees a reconnect.
+  useEffect(() => {
+    if (!isOnline || pendingCount === 0) return;
+    const first = setTimeout(() => processQueue(), RECONNECT_DELAY_MS);
+    const repeat = setInterval(() => processQueue(), PENDING_RETRY_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(repeat);
+    };
+  }, [isOnline, pendingCount, processQueue]);
 
   const clearError = useCallback(() => setLastSyncError(null), []);
 

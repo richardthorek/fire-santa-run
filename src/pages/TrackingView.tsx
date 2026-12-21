@@ -128,9 +128,13 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
 
   useBasemapLightPreset({ mapRef, mapLoaded });
 
+  // Archive mode thanks everyone for a finished run. A run cut short keeps the
+  // status line instead, which says Santa's been called away.
+  const showArchive = route?.status === 'completed' && !route.endedEarly;
+
   // Desktop shows the details beside the map, always open. Not in archive
   // mode, where the header and sheet are hidden and the map fills the screen.
-  const sideLayout = wideViewport && !!route && route.status !== 'completed';
+  const sideLayout = wideViewport && !!route && !showArchive;
 
   // Switching between the side column and the bottom sheet (a window resized
   // across the breakpoint) changes the map's width: size the canvas to it and,
@@ -369,7 +373,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
   // patchy signal) in the same place.
   const statusLine = describeStatusLine({
     routeStatus: route.status,
-    runStatus,
+    runStatus: route.status === 'completed' && route.endedEarly ? 'aborted' : runStatus,
     runStatusMessage,
     hasLocation: !!currentLocation,
     street,
@@ -446,10 +450,10 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
 
       {/* Post-event Thank You Overlay (archive mode) — closable so the frozen
           map is reachable, reopenable from a small floating button. */}
-      {route.status === 'completed' && showThankYou && (
+      {showArchive && showThankYou && (
         <ThankYouOverlay route={route} onClose={() => setShowThankYou(false)} />
       )}
-      {route.status === 'completed' && !showThankYou && (
+      {showArchive && !showThankYou && (
         <button
           type="button"
           onClick={() => setShowThankYou(true)}
@@ -488,7 +492,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
       )}
 
       {/* Header and bottom sheet (side column on desktop) — hidden in archive mode */}
-      {route.status !== 'completed' && (
+      {!showArchive && (
         <>
           <TrackingHeader route={route} demo={demo} runTimeZone={runTimeZone} />
 
@@ -711,7 +715,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
 
       {/* Legal links — floating overlay only in archive mode; during a live
           run they live inside the bottom sheet instead. */}
-      {route.status === 'completed' && (
+      {showArchive && (
         <nav
           aria-label="Legal"
           style={{

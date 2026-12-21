@@ -339,6 +339,7 @@ export function RouteDetail({ routeId }: RouteDetailProps) {
       status: target,
       startedAt: '',
       completedAt: '',
+      endedEarly: false,
       actualDuration: 0,
     };
     setRoute(updatedRoute);

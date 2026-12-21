@@ -65,6 +65,8 @@ export interface AuthResult {
    */
   isPlatformAdmin?: boolean;
   error?: string;
+  /** Station Manager could not answer, so the token was neither accepted nor rejected. */
+  unavailable?: boolean;
 }
 
 interface CacheEntry {
@@ -79,9 +81,61 @@ const CACHE_TTL_MS = 60_000;
 const tokenCache = new Map<string, CacheEntry>();
 const MAX_CACHE_ENTRIES = 500;
 
+/**
+ * Last good result per token, kept so a run already on the road can carry on
+ * through a Station Manager outage. Only used by callers that pass
+ * `allowStale`, and never once Station Manager has rejected the token.
+ */
+interface LastGoodEntry {
+  result: AuthResult;
+  checkedAt: number;
+}
+const lastGood = new Map<string, LastGoodEntry>();
+/** Longer than any Santa run; a new sign-in check is needed after this. */
+const STALE_MAX_AGE_MS = 6 * 60 * 60_000;
+
+/** After a failed check, stale-allowed calls skip Station Manager until this
+ * time, so every location update doesn't wait out the 10s timeout. */
+const OUTAGE_BACKOFF_MS = 30_000;
+let outageUntil = 0;
+
+/** Expiry of a JWT in epoch ms, or null when the token carries none. */
+function tokenExpiryMs(token: string): number | null {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { exp?: unknown };
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function staleResult(token: string): AuthResult | null {
+  const entry = lastGood.get(token);
+  if (!entry) return null;
+  const now = Date.now();
+  const expiry = tokenExpiryMs(token);
+  if (now - entry.checkedAt > STALE_MAX_AGE_MS || (expiry !== null && expiry <= now)) {
+    lastGood.delete(token);
+    return null;
+  }
+  // Admin rights always need a live check.
+  return { ...entry.result, isPlatformAdmin: false };
+}
+
+function rememberLastGood(token: string, result: AuthResult): void {
+  lastGood.delete(token);
+  if (lastGood.size >= MAX_CACHE_ENTRIES) {
+    const oldest = lastGood.keys().next().value;
+    if (oldest !== undefined) lastGood.delete(oldest);
+  }
+  lastGood.set(token, { result, checkedAt: Date.now() });
+}
+
 /** Test seam: clear the token cache. */
 export function _clearAuthCache(): void {
   tokenCache.clear();
+  lastGood.clear();
+  outageUntil = 0;
 }
 
 /**
@@ -99,8 +153,12 @@ export function extractToken(request: Request): string | null {
  * Validate a bearer token against Station Manager. In dev mode returns a mock
  * authenticated user with Santa Run entitled, matching the pre-migration
  * dev-mode bypass.
+ *
+ * With `allowStale`, a token that passed earlier still passes while Station
+ * Manager is unreachable or failing. Use it only where stopping would take a
+ * live run off the map.
  */
-export async function validateToken(request: Request): Promise<AuthResult> {
+export async function validateToken(request: Request, { allowStale = false } = {}): Promise<AuthResult> {
   if (isDevMode) {
     // Defence in depth: startup (configValidation) already refuses DEV_MODE
     // outside a local Azurite setup, but never hand out the dev platform
@@ -128,6 +186,16 @@ export async function validateToken(request: Request): Promise<AuthResult> {
   const cached = tokenCache.get(token);
   if (cached && cached.expiresAt > Date.now()) return cached.result;
 
+  const unavailable = (error: string): AuthResult => {
+    outageUntil = Date.now() + OUTAGE_BACKOFF_MS;
+    return (allowStale ? staleResult(token) : null) ?? { authenticated: false, unavailable: true, error };
+  };
+
+  if (allowStale && Date.now() < outageUntil) {
+    const stale = staleResult(token);
+    if (stale) return stale;
+  }
+
   let res: Response;
   try {
     res = await fetch(`${SUITE_AUTH_URL}/api/auth/me`, {
@@ -135,14 +203,15 @@ export async function validateToken(request: Request): Promise<AuthResult> {
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
-    return { authenticated: false, error: 'Station Manager unreachable' };
+    return unavailable('Station Manager unreachable');
   }
 
   if (res.status === 401 || res.status === 403) {
+    lastGood.delete(token);
     return { authenticated: false, error: 'Invalid or expired token' };
   }
   if (!res.ok) {
-    return { authenticated: false, error: 'Station Manager unavailable' };
+    return unavailable('Station Manager unavailable');
   }
 
   let body: {
@@ -156,7 +225,7 @@ export async function validateToken(request: Request): Promise<AuthResult> {
   try {
     body = await res.json();
   } catch {
-    return { authenticated: false, error: 'Station Manager returned an invalid response' };
+    return unavailable('Station Manager returned an invalid response');
   }
 
   if (typeof body?.id !== 'string' || typeof body?.email !== 'string') {
@@ -176,6 +245,8 @@ export async function validateToken(request: Request): Promise<AuthResult> {
 
   if (tokenCache.size >= MAX_CACHE_ENTRIES) tokenCache.clear();
   tokenCache.set(token, { result, expiresAt: Date.now() + CACHE_TTL_MS });
+  rememberLastGood(token, result);
+  outageUntil = 0;
   return result;
 }
 

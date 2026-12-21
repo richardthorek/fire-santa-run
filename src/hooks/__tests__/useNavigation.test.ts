@@ -312,7 +312,8 @@ describe('useNavigation: one leg at a time', () => {
 
   it('finishing the last stop completes the run', async () => {
     const onRouteComplete = vi.fn();
-    const { result } = await startRun({ onRouteComplete });
+    const onWaypointComplete = vi.fn();
+    const { result } = await startRun({ onRouteComplete, onWaypointComplete });
     act(() => {
       result.current.completeWaypoint('wp-0');
       result.current.skipWaypoint('wp-1');
@@ -320,6 +321,8 @@ describe('useNavigation: one leg at a time', () => {
     });
     await flush();
     expect(onRouteComplete).toHaveBeenCalledTimes(1);
+    // The last stop is saved with the finished run only, never as a live run too.
+    expect(onWaypointComplete.mock.calls.map(([wp]) => wp.id)).toEqual(['wp-0', 'wp-1']);
     expect(onRouteComplete.mock.calls[0][1].waypoints.every((wp: { isCompleted: boolean }) => wp.isCompleted)).toBe(true);
     expect(result.current.navigationState.isNavigating).toBe(false);
   });
