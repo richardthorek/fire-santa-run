@@ -297,12 +297,13 @@ you provide.
 | `CONTENT_SAFETY_ENDPOINT` / `CONTENT_SAFETY_KEY` | Azure AI Content Safety account (moderates public run/brigade names + logos — see [`../docs/ADMIN_PORTAL.md`](../docs/ADMIN_PORTAL.md)). Provisioned by `modules/contentsafety.bicep`; seeder reads the endpoint live and sets the key as a Container App **secret**. Unset ⇒ screening disabled (fail-open), logged as a startup warning. | read live from Azure |
 | `CONTENT_SAFETY_BLOCK_SEVERITY` / `CONTENT_SAFETY_BLOCKLIST` | Optional moderation tuning — block threshold (0/2/4/6, code default **2**) and extra blocklist names (code default **`profanity`**) | `infra/.env.<env>` |
 
+| `PLATFORM_ADMIN_EMAILS` | Optional comma-separated allowlist granting the `/admin` portal directly. Station Manager's own `isPlatformAdmin` (from `GET /api/auth/me`) is honoured automatically; this is a local bridge. | `infra/.env.<env>` |
+
 > **One-time after provisioning the Content Safety account:** run
 > `./infra/seed-content-safety-blocklist.sh --env <dev\|prod>` to create the
 > `profanity` text blocklist from `infra/content-safety-blocklist.txt`. The
 > harm categories don't score plain profanity, so without this a run named
 > "Fuck you" passes. Re-run it whenever the term list changes.
-| `PLATFORM_ADMIN_EMAILS` | Optional comma-separated allowlist granting the `/admin` portal directly. Station Manager's own `isPlatformAdmin` (from `GET /api/auth/me`) is honoured automatically; this is a local bridge. | `infra/.env.<env>` |
 
 **Re-seed without a full redeploy** (e.g. after rotating a VAPID key or changing
 `SUITE_AUTH_URL`):
@@ -343,15 +344,55 @@ entirely — every session is treated as entitled.
 
 ### Web Push ("notify me when Santa starts")
 
-Optional feature — when unconfigured the tracking page simply hides the notify
-button. To enable it, generate a VAPID key pair and add it via `seed-secrets.sh`:
+Optional feature. When the VAPID keys are unset, the tracking page hides the
+notify button. Keys are per environment: generate a separate pair for prod and
+never reuse the dev pair.
+
+Generate the pair once:
 
 ```bash
 npx web-push generate-vapid-keys
-# → add to infra/.env.<env>:
-#   VAPID_PUBLIC_KEY=BOx...
-#   VAPID_PRIVATE_KEY=k3v...
-#   VAPID_SUBJECT=mailto:admin@firesantarun.com.au   (optional, defaults to this)
+```
+
+**Setting the keys in production.** Two routes reach the Container App:
+
+1. **Local seed (works during the December freeze).** Add the values to the
+   gitignored `infra/.env.prod` on a machine signed in to the prod subscription
+   (`az login`), then:
+
+   ```bash
+   ./infra/seed-secrets.sh --env prod --dry-run   # preview, values masked
+   ./infra/seed-secrets.sh --env prod             # apply
+   ```
+
+   This updates environment variables only. It does not redeploy the image or
+   change replica counts.
+
+2. **GitHub `copilot` environment secrets.** The deploy job's seed step reads
+   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` from there. That
+   step runs only inside the deploy job, which the December freeze skips, so
+   during December these secrets do not reach production on their own. Use
+   route 1, or a deliberate `workflow_dispatch` run with `force_deploy=true`.
+
+**Checking what is set.** Names only, never values:
+
+```bash
+az containerapp show -g rg-santarun-prod-prod1 -n santarun-app-prod1 \
+  --query "properties.template.containers[0].env[?starts_with(name, 'VAPID')].name" -o tsv
+```
+
+No output means the notify button is still hidden in production.
+
+**Rotation.** Each push subscription is bound to the public key it was created
+with. Replacing the key pair makes existing subscriptions fail to receive
+pushes, so viewers must re-enable notifications. Rotate only deliberately.
+
+Add the values to `infra/.env.<env>` as:
+
+```
+VAPID_PUBLIC_KEY=BOx...
+VAPID_PRIVATE_KEY=k3v...
+VAPID_SUBJECT=mailto:admin@firesantarun.com.au   # optional, defaults to this
 ```
 
 Subscriptions are stored per-route in the `pushsubscriptions` table; the first
