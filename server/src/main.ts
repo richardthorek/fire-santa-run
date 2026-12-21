@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
+import { createTrackingPreviewRouter } from './routes/trackingPreview.js';
 import { validateServerEnv } from './utils/configValidation.js';
 import { attachRealtime } from './realtime/wsServer.js';
 import { initAppInsights } from './utils/appInsights.js';
@@ -71,6 +72,10 @@ app.use(
     },
   }),
 );
+
+// Public run links get the run's own preview tags (crawlers do not run JS).
+// Registered before the static and SPA handlers so /track/:id is not served the generic shell.
+app.route('/', createTrackingPreviewRouter(staticRoot));
 
 // Serve every other real file emitted at the root of the build: the PWA icons
 // (icon.svg, icon-*.png, icon-maskable-*), apple-touch-icon, splash screens,
