@@ -23,6 +23,7 @@ vi.mock('../../storage/syncQueue', () => ({
   incrementRetryCount: mockIncrementRetryCount,
   deduplicateActions: mockDeduplicateActions,
   enqueueAction: mockEnqueueAction,
+  QUEUE_CHANGED_EVENT: 'sync-queue-changed',
 }));
 
 // ---------------------------------------------------------------------------
@@ -346,5 +347,19 @@ describe('useSyncQueue', () => {
     expect(mockDequeueAction).toHaveBeenCalledWith('gone');
     expect(mockEnqueueAction).not.toHaveBeenCalled();
     expect(mockDeleteRoute).not.toHaveBeenCalled();
+  });
+
+  it('sends an action queued while online, without waiting for a reconnect', async () => {
+    mockGetPendingActions.mockResolvedValue([]);
+    mockSaveRoute.mockResolvedValue(undefined);
+    const { useSyncQueue } = await import('../useSyncQueue');
+    renderHook(() => useSyncQueue());
+
+    const action = { id: 'ended', type: 'save-route', brigadeId: 'brigade-a', payload: { id: 'r1' }, timestamp: 1, retryCount: 0 };
+    mockGetPendingActions.mockResolvedValue([action]);
+    mockDeduplicateActions.mockReturnValue([action]);
+    act(() => { window.dispatchEvent(new Event('sync-queue-changed')); });
+
+    await waitFor(() => expect(mockSaveRoute).toHaveBeenCalledWith('brigade-a', { id: 'r1' }), { timeout: 2000 });
   });
 });

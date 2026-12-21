@@ -538,14 +538,17 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     offRouteConsecutiveRef.current = 0;
     offRouteSinceRef.current = null;
 
-    onWaypointComplete?.(finished, newWaypoints);
+    // The last stop is saved once, with the finished run. Saving it here as
+    // well would race that save, and could leave the run marked as live.
+    const runFinished = newWaypoints.every(wp => wp.isCompleted);
+    if (!runFinished) onWaypointComplete?.(finished, newWaypoints);
 
     const number = newWaypoints.findIndex(wp => wp.id === waypointId) + 1;
     if (voiceEnabledRef.current) {
       speak(kind === 'done' ? announceWaypointArrival(waypoint.name) : `Skipped ${stopDisplayName(waypoint, number)}`);
     }
 
-    if (newWaypoints.every(wp => wp.isCompleted)) {
+    if (runFinished) {
       setIsNavigating(false);
       if (voiceEnabledRef.current) speak(announceRouteComplete());
       onRouteComplete?.(rerouteCount, { ...updatedRouteRef.current, waypoints: newWaypoints });

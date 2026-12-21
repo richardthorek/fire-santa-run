@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import type { Context, Next } from 'hono';
-import { rateLimit } from '../utils/rateLimit.js';
+import { rateLimit, consumeRateLimit, tooManyRequests, type RateLimitOptions } from '../utils/rateLimit.js';
 import { validateToken, checkBrigadeAccess, type AuthResult } from '../utils/auth.js';
 import { getTableClient, isDevMode } from '../utils/storage.js';
 import { notifyRunStartOnce } from '../utils/push.js';
+import { finishRun, isFromEarlierRun } from '../utils/finishRun.js';
 import { hub } from '../realtime/hub.js';
 import { alertOps } from '../utils/opsAlert.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
@@ -44,15 +45,30 @@ interface LocationBroadcast {
   speed?: number;
   currentWaypointIndex?: number;
   nextWaypointEta?: string;
+  /** Set on the last message of a run only. */
+  status?: 'completed';
 }
 
 export const broadcastRouter = new Hono<{ Variables: { authResult: AuthResult } }>();
 
-// Launch hardening (#345): cap broadcast volume per client. Navigation sends
-// a location every 5s (12/min) and presence heartbeats every 15s (4/min);
-// 40/min leaves ample headroom for retries without allowing flooding.
-broadcastRouter.use('/broadcast', rateLimit({ name: 'broadcast', limit: 40, windowMs: 60_000 }));
-broadcastRouter.use('/broadcast/*', rateLimit({ name: 'broadcast', limit: 40, windowMs: 60_000 }));
+// Launch hardening (#345): cap broadcast volume. Hono's '/broadcast/*' also
+// matches '/broadcast', so each middleware is registered once; registering
+// both paths counted every location update twice.
+//
+// Before sign-in, a loose per-address brake: several trucks and their crews
+// can share one address on a mobile carrier's network.
+broadcastRouter.use('/broadcast/*', rateLimit({ name: 'broadcast-ip', limit: 600, windowMs: 60_000 }));
+
+// After sign-in, the real limit is per user. Navigation sends a location every
+// 5s (12/min) and presence heartbeats every 15s (4/min), so this fits several
+// devices on one shared brigade login.
+const USER_LIMIT: RateLimitOptions = { name: 'broadcast-user', limit: 120, windowMs: 60_000 };
+// Updates queued while the phone had no signal arrive in one burst. They count
+// separately so they can't use up the allowance for live positions, and a
+// run's final message has its own so the burst can't block it either.
+const REPLAY_LIMIT: RateLimitOptions = { name: 'broadcast-replay', limit: 120, windowMs: 60_000 };
+const FINAL_LIMIT: RateLimitOptions = { name: 'broadcast-final', limit: 30, windowMs: 60_000 };
+const REPLAY_AGE_MS = 60_000;
 
 // Every broadcast pushes a message to a route group — Santa's location, editor
 // presence, or the run status — so it must come from a signed-in brigade user.
@@ -60,15 +76,32 @@ broadcastRouter.use('/broadcast/*', rateLimit({ name: 'broadcast', limit: 40, wi
 // it does NOT check they belong to the brigade that owns the target route —
 // see requireRouteOwner below, applied per-handler once the route id is known.
 async function requireAuth(c: Context, next: Next) {
-  const authResult = await validateToken(c.req.raw);
+  const authResult = await validateToken(c.req.raw, { allowStale: true });
+  if (authResult.unavailable) {
+    // Not a 401: the phone would tell the driver to sign in again mid-run.
+    return c.json({ error: 'Sign-in service unavailable', message: authResult.error }, 503);
+  }
   if (!authResult.authenticated) {
     return c.json({ error: 'Unauthorized', message: authResult.error || 'Authentication required' }, 401);
   }
   c.set('authResult', authResult);
   await next();
 }
-broadcastRouter.use('/broadcast', requireAuth);
 broadcastRouter.use('/broadcast/*', requireAuth);
+
+async function limitPerUser(c: Context, next: Next) {
+  const authResult = c.get('authResult') as AuthResult;
+  const body = await c.req.json().catch(() => null) as { status?: unknown; timestamp?: unknown } | null;
+  const limit = body?.status === 'completed' || body?.status === 'aborted'
+    ? FINAL_LIMIT
+    : typeof body?.timestamp === 'number' && Date.now() - body.timestamp > REPLAY_AGE_MS
+      ? REPLAY_LIMIT
+      : USER_LIMIT;
+  const retryAfterSeconds = consumeRateLimit(c, limit, authResult.userId);
+  if (retryAfterSeconds !== null) return tooManyRequests(c, retryAfterSeconds);
+  await next();
+}
+broadcastRouter.use('/broadcast/*', limitPerUser);
 
 /**
  * Security fix (post-launch audit, 2026-09): requireAuth above only proves the
@@ -84,7 +117,7 @@ async function requireRouteOwner(
   c: Context<{ Variables: { authResult: AuthResult } }>,
   routeId: string,
   permission: 'start_navigation' | 'manage_routes',
-): Promise<{ brigadeId: string } | Response> {
+): Promise<{ brigadeId: string; route: Record<string, unknown> } | Response> {
   const authResult = c.get('authResult');
   const brigadeId = authResult.organizationId;
   if (!brigadeId) {
@@ -96,8 +129,9 @@ async function requireRouteOwner(
   // other partition would be rejected anyway — and this runs on every location
   // broadcast (12/min per navigator).
   const client = await getTableClient(ROUTES_TABLE);
+  let route: Record<string, unknown>;
   try {
-    await client.getEntity(brigadeId, routeId);
+    route = await client.getEntity(brigadeId, routeId);
   } catch (err: unknown) {
     if ((err as { statusCode?: number } | undefined)?.statusCode === 404) {
       return c.json({ error: 'Route not found' }, 404);
@@ -111,7 +145,15 @@ async function requireRouteOwner(
   if (!authResult.santaRunEnabled) {
     return c.json({ error: 'Payment required', message: 'Fire Santa Run is not enabled for your organisation' }, 402);
   }
-  return { brigadeId };
+  return { brigadeId, route };
+}
+
+/**
+ * When the run ended, as sent by the phone (it may be retrying). Never later
+ * than now, so a fast phone clock can't stretch the run.
+ */
+function endTime(timestamp: unknown): number {
+  return typeof timestamp === 'number' && Number.isFinite(timestamp) ? Math.min(timestamp, Date.now()) : Date.now();
 }
 
 broadcastRouter.post('/broadcast', async (c) => {
@@ -139,6 +181,11 @@ broadcastRouter.post('/broadcast', async (c) => {
     const ownerCheck = await requireRouteOwner(c, body.routeId, 'start_navigation');
     if (ownerCheck instanceof Response) return ownerCheck;
 
+    const isFinal = body.status === 'completed';
+    if (isFinal && isFromEarlierRun(ownerCheck.route, endTime(body.timestamp))) {
+      return c.json({ success: true, routeId: body.routeId, ignored: true }, 200);
+    }
+
     const message: LocationBroadcast = {
       routeId: body.routeId,
       location: body.location,
@@ -147,6 +194,7 @@ broadcastRouter.post('/broadcast', async (c) => {
       speed: body.speed,
       currentWaypointIndex: body.currentWaypointIndex,
       nextWaypointEta: body.nextWaypointEta,
+      ...(isFinal ? { status: 'completed' as const } : {}),
     };
 
     // Fan out in-process to every viewer's WebSocket (no managed Web PubSub,
@@ -162,6 +210,18 @@ broadcastRouter.post('/broadcast', async (c) => {
     console.log(
       `[broadcast] route=${body.routeId} brigade=${ownerCheck.brigadeId} user=${authResult.userId}`,
     );
+
+    if (isFinal) {
+      hub.setRunStatus(body.routeId, {
+        type: 'run-status',
+        routeId: body.routeId,
+        status: 'completed',
+        timestamp: Date.now(),
+      });
+      // Viewers already know; a storage failure here returns a 500.
+      await finishRun(ownerCheck.brigadeId, body.routeId, 'completed', endTime(body.timestamp));
+      return c.json({ success: true, routeId: body.routeId, timestamp: body.timestamp }, 200);
+    }
 
     // First broadcast of a run wakes the "notify me" subscribers. Deliberately
     // not awaited — pushes must never slow down or fail location updates. Skip
@@ -235,7 +295,9 @@ type RunStatusValue = (typeof VALID_RUN_STATUSES)[number];
 
 broadcastRouter.post('/broadcast/status', async (c) => {
   try {
-    const body = await c.req.json().catch(() => ({})) as { routeId?: string; status?: string; message?: string };
+    const body = await c.req.json().catch(() => ({})) as {
+      routeId?: string; status?: string; message?: string; timestamp?: number;
+    };
 
     if (!body.routeId || typeof body.routeId !== 'string') {
       return c.json({ error: 'Missing required field: routeId' }, 400);
@@ -246,6 +308,12 @@ broadcastRouter.post('/broadcast/status', async (c) => {
 
     const ownerCheck = await requireRouteOwner(c, body.routeId, 'start_navigation');
     if (ownerCheck instanceof Response) return ownerCheck;
+
+    const endedAt = endTime(body.timestamp);
+    const isFinal = body.status === 'completed' || body.status === 'aborted';
+    if (isFinal && isFromEarlierRun(ownerCheck.route, endedAt)) {
+      return c.json({ success: true, routeId: body.routeId, ignored: true }, 200);
+    }
 
     // Captured before setRunStatus overwrites it, so a true "go live" (no
     // prior status on this route) can be told apart from a resume-from-pause.
@@ -264,6 +332,11 @@ broadcastRouter.post('/broadcast/status', async (c) => {
 
     if (message.status === 'active' && previousStatus === undefined) {
       emitMetric('tracking_session_started', { routeId: body.routeId, brigadeId: ownerCheck.brigadeId });
+    }
+
+    if (message.status === 'completed' || message.status === 'aborted') {
+      // Viewers already know; a storage failure returns a 500 and the phone retries.
+      await finishRun(ownerCheck.brigadeId, body.routeId, message.status, endedAt);
     }
 
     return c.json({ success: true, routeId: body.routeId, status: message.status }, 200);

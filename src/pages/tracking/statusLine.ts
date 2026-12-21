@@ -100,11 +100,8 @@ export function describeStatusLine(input: StatusLineInput): StatusLine {
 
   const reconnecting = isReconnecting ? 'Reconnecting…' : null;
 
-  if (routeStatus === 'completed' || runStatus === 'completed') {
-    return { tone: 'stopped', state: 'finished', title: 'Run finished', detail: progress, showCountdown: false };
-  }
-
   // The status line is the only place the abort is shown (no floating alert).
+  // Checked first: a run cut short is also stored as completed.
   if (runStatus === 'aborted') {
     return {
       tone: 'stopped',
@@ -113,6 +110,10 @@ export function describeStatusLine(input: StatusLineInput): StatusLine {
       detail: runStatusMessage || ABORTED_DEFAULT_DETAIL,
       showCountdown: false,
     };
+  }
+
+  if (routeStatus === 'completed' || runStatus === 'completed') {
+    return { tone: 'stopped', state: 'finished', title: 'Run finished', detail: progress, showCountdown: false };
   }
 
   if (runStatus === 'paused') {

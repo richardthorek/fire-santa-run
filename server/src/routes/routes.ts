@@ -14,6 +14,7 @@ import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
 import { consumeRateLimit, type RateLimitOptions } from '../utils/rateLimit.js';
 import { findRouteEntityById, needsScan, rememberRouteLocation } from '../utils/publicRouteLookup.js';
+import { hub } from '../realtime/hub.js';
 import { paperFromQuery, pdfFilename } from '../utils/printTheme.js';
 
 /**
@@ -61,6 +62,7 @@ function entityToRoute(entity: any) {
     publishedAt: entity.publishedAt,
     startedAt: entity.startedAt,
     completedAt: entity.completedAt,
+    endedEarly: entity.endedEarly === true,
     shareableLink: entity.shareableLink,
     qrCodeUrl: entity.qrCodeUrl,
     viewCount: entity.viewCount || 0,
@@ -97,6 +99,7 @@ function routeToEntity(route: any) {
     publishedAt: route.publishedAt || '',
     startedAt: route.startedAt || '',
     completedAt: route.completedAt || '',
+    endedEarly: route.endedEarly === true,
     shareableLink: route.shareableLink || '',
     qrCodeUrl: route.qrCodeUrl || '',
     viewCount: route.viewCount || 0,
@@ -121,6 +124,9 @@ const MAX_WAYPOINTS = 200;
 const MAX_COMMENTS = 500;
 const MAX_COMMENT_TEXT_LENGTH = 1000;
 const MAX_USERNAME_LENGTH = 80;
+/** Attempts at a PUT when someone else saves the same route in between. */
+const MAX_SAVE_ATTEMPTS = 4;
+
 const VALID_ROUTE_STATUSES = new Set(['draft', 'published', 'active', 'completed', 'archived']);
 
 // Statuses a route may be deleted from, and be freely edited from — mirrors
@@ -383,6 +389,19 @@ routesRouter.post('/', async (c) => {
   }
 });
 
+/** Keep open tracking pages in step when a save, not the navigator, ends or restarts a run. */
+function announceStatusChange(routeId: string, previousStatus: unknown, merged: Record<string, unknown>): void {
+  const liveStatus = hub.getRunStatus(routeId);
+  const liveIsOver = liveStatus === 'completed' || liveStatus === 'aborted';
+  if (previousStatus === 'active' && merged.status === 'completed' && !liveIsOver) {
+    hub.setRunStatus(routeId, {
+      type: 'run-status', routeId, status: merged.endedEarly === true ? 'aborted' : 'completed', timestamp: Date.now(),
+    });
+  } else if (previousStatus !== 'active' && merged.status === 'active' && liveIsOver) {
+    hub.setRunStatus(routeId, { type: 'run-status', routeId, status: 'active', timestamp: Date.now() });
+  }
+}
+
 routesRouter.put('/:id', async (c) => {
   try {
     const authResult = await validateToken(c.req.raw);
@@ -399,52 +418,65 @@ routesRouter.put('/:id', async (c) => {
     }
     const client = await getTableClient(ROUTES_TABLE);
 
-    // Look up the currently-stored route (if any) to enforce lifecycle rules
-    // that depend on the *previous* state — a live/active run's waypoints
-    // can't be restructured, and a route can't be newly published with a
-    // date that's already passed. Best-effort: a route that doesn't exist
-    // yet (PUT-as-create) or a lookup failure skips these state-dependent
-    // checks rather than blocking the write.
-    let existingRoute: ReturnType<typeof entityToRoute> | null = null;
-    try {
-      const existingEntity = await client.getEntity(route.brigadeId, routeId);
-      existingRoute = entityToRoute(existingEntity);
-    } catch {
-      existingRoute = null;
-    }
+    for (let attempt = 1; ; attempt++) {
+      // Look up the currently-stored route (if any) to enforce lifecycle rules
+      // that depend on the *previous* state — a live/active run's waypoints
+      // can't be restructured, and a route can't be newly published with a
+      // date that's already passed. A route that doesn't exist yet skips
+      // these checks. Any other read failure is an error: writing without the
+      // stored route would skip them too.
+      let existingRoute: ReturnType<typeof entityToRoute> | null = null;
+      let etag: string | undefined;
+      try {
+        const existingEntity = await client.getEntity(route.brigadeId, routeId);
+        existingRoute = entityToRoute(existingEntity);
+        etag = existingEntity.etag;
+      } catch (error: unknown) {
+        if ((error as { statusCode?: number }).statusCode !== 404) throw error;
+      }
 
-    if (existingRoute?.status === 'active' && Array.isArray(route.waypoints)) {
-      if (waypointsStructurallyChanged(existingRoute.waypoints, route.waypoints)) {
+      if (existingRoute?.status === 'active' && Array.isArray(route.waypoints)) {
+        if (waypointsStructurallyChanged(existingRoute.waypoints, route.waypoints)) {
+          return c.json(
+            {
+              error: 'Route is live',
+              message: 'This run is currently active on the road — waypoints can\'t be changed while live. End the run first.',
+            },
+            409,
+          );
+        }
+      }
+
+      if (route.status === 'published' && existingRoute?.status !== 'published' && !hasPlannedPath(route)) {
         return c.json(
-          {
-            error: 'Route is live',
-            message: 'This run is currently active on the road — waypoints can\'t be changed while live. End the run first.',
-          },
-          409,
+          { error: 'Route not planned', message: 'Plan the driving path before publishing — Start Run needs it.' },
+          422,
         );
       }
-    }
+      if (route.status === 'published' && existingRoute?.status !== 'published' && isDateBeforePublishToday(route)) {
+        return c.json(
+          { error: 'Invalid publish date', message: 'This route\'s date is in the past — update the date before publishing.' },
+          422,
+        );
+      }
 
-    if (route.status === 'published' && existingRoute?.status !== 'published' && !hasPlannedPath(route)) {
-      return c.json(
-        { error: 'Route not planned', message: 'Plan the driving path before publishing — Start Run needs it.' },
-        422,
-      );
+      if (attempt === 1) {
+        const blocked = await moderateRoute(c, { ...route, id: routeId }, authResult.email || authResult.userId || 'unknown');
+        if (blocked) return blocked;
+      }
+      // Omitted fields keep their stored values; see utils/routeMerge.ts.
+      const merged = mergeRouteUpdate(existingRoute, route, routeId, new Date());
+      try {
+        await client.updateEntity(routeToEntity(merged), 'Merge', etag ? { etag } : undefined);
+      } catch (error: unknown) {
+        // 412: the route was saved since we read it. Read it again and re-check.
+        if ((error as { statusCode?: number }).statusCode === 412 && attempt < MAX_SAVE_ATTEMPTS) continue;
+        throw error;
+      }
+      announceStatusChange(routeId, existingRoute?.status, merged);
+      console.log(`Updated route: ${routeId} for brigade: ${route.brigadeId} by user: ${authResult.userId}`);
+      return c.json(merged);
     }
-    if (route.status === 'published' && existingRoute?.status !== 'published' && isDateBeforePublishToday(route)) {
-      return c.json(
-        { error: 'Invalid publish date', message: 'This route\'s date is in the past — update the date before publishing.' },
-        422,
-      );
-    }
-
-    const blocked = await moderateRoute(c, { ...route, id: routeId }, authResult.email || authResult.userId || 'unknown');
-    if (blocked) return blocked;
-    // Omitted fields keep their stored values; see utils/routeMerge.ts.
-    const merged = mergeRouteUpdate(existingRoute, route, routeId, new Date());
-    await client.updateEntity(routeToEntity(merged), 'Merge');
-    console.log(`Updated route: ${routeId} for brigade: ${route.brigadeId} by user: ${authResult.userId}`);
-    return c.json(merged);
   } catch (error: unknown) {
     console.error('Error updating route:', error);
     if ((error as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
