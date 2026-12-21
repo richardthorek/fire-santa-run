@@ -60,10 +60,13 @@ realtime replica** — a revision cutover drops every live viewer's WebSocket. T
 CI/CD pipeline therefore **blocks auto-deploy on push during December**
 (`freeze-check` job). Override for an intentional fix:
 
-- run the workflow manually (Actions → CI/CD Pipeline → Run workflow) with
-  `force_deploy=true`, **or**
+- run the workflow manually (Actions → CI/CD Pipeline → Run workflow) on
+  **`main`** with `force_deploy=true`, **or**
 - set repo variable `DEPLOY_FREEZE_OVERRIDE=true` for the duration (and unset
   it afterwards).
+
+Both overrides are ignored on any other branch: a run from a feature branch
+stays frozen.
 
 A `[deploy-anyway]` commit-message marker is **no longer honoured**: an
 override must be a deliberate, auditable action by someone with repo
