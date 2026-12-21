@@ -35,6 +35,8 @@ interface RouteConnections {
    * the broadcaster's next update (up to 5s later). Serialized once, reused.
    */
   lastLocation?: string;
+  /** When the cached position was fixed, by the phone's clock. */
+  lastLocationAt?: number;
   lastRunStatus?: string;
   /** Parsed run-status value, kept for cheap server-side checks (push gating). */
   runStatusValue?: string;
@@ -54,6 +56,9 @@ let totalConnections = 0;
 
 /** Hard cap across all routes — a safety brake against connection floods. */
 export const MAX_TOTAL_CONNECTIONS = 5000;
+
+/** A position this old was queued on the phone while it had no signal. */
+const REPLAYED_AGE_MS = 60_000;
 
 /** Viewer pins older than this are dropped (viewer left without telling us). */
 const VIEWER_PIN_TTL_MS = 15 * 60 * 1000;
@@ -185,11 +190,17 @@ export const hub = {
   },
 
   /** Fan out a Santa location / status message to viewers and the broadcaster's read side. */
-  broadcastLocation(routeId: string, message: unknown): void {
+  broadcastLocation(routeId: string, message: { timestamp?: number }): void {
     const conns = getRoute(routeId);
     const data = JSON.stringify(message);
-    // Cache as the position replayed to future joiners (unless the run is over).
-    if (!isTerminalStatus(conns.runStatusValue)) conns.lastLocation = data;
+    // Cache as the position replayed to future joiners, unless the run is over
+    // or this is an old queued update arriving after a newer position.
+    const at = message.timestamp ?? Date.now();
+    const isOldReplay = Date.now() - at > REPLAYED_AGE_MS && at < (conns.lastLocationAt ?? 0);
+    if (!isTerminalStatus(conns.runStatusValue) && !isOldReplay) {
+      conns.lastLocation = data;
+      conns.lastLocationAt = at;
+    }
     for (const ws of conns.viewers) safeSend(ws, data);
     for (const ws of conns.broadcasters) safeSend(ws, data);
   },
@@ -206,6 +217,7 @@ export const hub = {
     // Once the run is over, drop the cached position and every waiting-spot pin.
     if (isTerminalStatus(message.status)) {
       conns.lastLocation = undefined;
+      conns.lastLocationAt = undefined;
       conns.viewerPins?.clear();
       pushViewerPins(routeId);
     }

@@ -54,6 +54,11 @@ const base: StatusLineInput = {
 };
 
 describe('describeStatusLine', () => {
+  it('a run cut short says Santa was called away, though it is stored as completed', () => {
+    const s = describeStatusLine({ ...base, routeStatus: 'completed', runStatus: 'aborted' });
+    expect(s.state).toBe('stopped');
+  });
+
   it('not started: one line with the start and stop count, and the countdown', () => {
     const s = describeStatusLine(base);
     expect(s).toEqual({ tone: 'waiting', state: 'waiting', title: 'Not started yet', detail: 'Starts 12:30 pm · 5 stops', showCountdown: true });

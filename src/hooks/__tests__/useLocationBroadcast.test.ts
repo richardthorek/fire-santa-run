@@ -251,6 +251,50 @@ describe('useLocationBroadcast', () => {
     );
   });
 
+  describe('delivering the end of a run', () => {
+    const mount = () => renderHook(() =>
+      useLocationBroadcast({ routeId: ROUTE_ID, position: null, routeProgress, isNavigating: false }));
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it('keeps trying after the navigator closes, with the original end time', async () => {
+      mockSendRunStatus.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: false, status: 503 });
+      const { result, unmount } = mount();
+      const endedAt = Date.now();
+      act(() => { void result.current.broadcastRunStatus('aborted', 'Called away'); });
+      unmount();
+      await wait(60_000);
+      expect(mockSendRunStatus.mock.calls).toEqual(Array(3).fill(['aborted', 'Called away', endedAt]));
+    });
+
+    it('reports a finished run even with no GPS position', async () => {
+      const { result } = mount();
+      act(() => result.current.broadcastRunCompleted());
+      await wait(0);
+      expect(mockSendRunStatus).toHaveBeenCalledWith('completed', undefined, expect.any(Number));
+      expect(mockSendLocation).not.toHaveBeenCalled();
+    });
+
+    it('stops once the navigator is reopened on the same run', async () => {
+      mockSendRunStatus.mockResolvedValueOnce({ ok: false });
+      const { result, unmount } = mount();
+      act(() => { void result.current.broadcastRunStatus('aborted'); });
+      unmount();
+      mount();
+      await wait(60_000);
+      expect(mockSendRunStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not repeat a pause or a refused request', async () => {
+      mockSendRunStatus.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: false, status: 404 });
+      const { result } = mount();
+      act(() => { void result.current.broadcastRunStatus('paused'); });
+      await wait(60_000);
+      act(() => { void result.current.broadcastRunStatus('completed'); });
+      await wait(60_000);
+      expect(mockSendRunStatus).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('broadcastHealth', () => {
     it('starts and stays "ok" while sends succeed', async () => {
       const { result } = renderHook(() =>

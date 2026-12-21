@@ -42,8 +42,9 @@ async function getRouteBrigadeId(routeId: string): Promise<string | null> {
 export const negotiateRouter = new Hono();
 
 // Launch hardening (#345): cap connection-token requests per client.
-// Legitimate clients negotiate once per session (plus rare reconnects).
-negotiateRouter.use('/negotiate', rateLimit({ name: 'negotiate', limit: 20, windowMs: 60_000 }));
+// Legitimate clients negotiate once per session (plus rare reconnects), but a
+// street of viewers can share one address on a mobile carrier's network.
+negotiateRouter.use('/negotiate', rateLimit({ name: 'negotiate', limit: 120, windowMs: 60_000 }));
 
 async function handleNegotiate(c: Context) {
   try {
@@ -63,7 +64,10 @@ async function handleNegotiate(c: Context) {
     // token joins the private editing-presence group — both require a signed-in
     // brigade user. Viewer stays open so public tracking needs no login.
     if (role === 'broadcaster' || role === 'editor') {
-      const authResult = await validateToken(c.req.raw);
+      const authResult = await validateToken(c.req.raw, { allowStale: true });
+      if (authResult.unavailable) {
+        return c.json({ error: 'Sign-in service unavailable', message: authResult.error }, 503);
+      }
       if (!authResult.authenticated) {
         return c.json({ error: 'Unauthorized', message: authResult.error || 'Authentication required' }, 401);
       }
