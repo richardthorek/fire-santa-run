@@ -155,6 +155,10 @@ provider for all three suite apps.
   endpoints previously only checked that the caller held *some* valid
   Station Manager token, not that they belonged to the target route's
   brigade.
+- While Station Manager is unreachable, the broadcast and negotiate endpoints
+  (only those) accept a sign-in it approved in the last six hours, up to the
+  token's own expiry. A sign-in with no recent approval gets a 503, not a 401.
+  A rejection by Station Manager takes effect as soon as it is received.
 
 ## Billing & entitlement
 
@@ -200,6 +204,12 @@ Flow: the navigator device POSTs GPS to `/api/broadcast`; the server fans it
 out via `hub.broadcastLocation()` to every open `/api/ws` viewer connection for
 that route. The first broadcast of a run also triggers one "Santa has started"
 Web Push to that route's subscribers.
+
+Ending a run: the server stores the finish itself (`utils/finishRun.ts`) when
+the navigator reports `completed` or `aborted`, so a lost save on the phone no
+longer leaves a run live. An aborted run is stored as `completed` with
+`endedEarly: true`. A finished run can't return to `active` without first being
+reset to draft or published.
 
 **Scaling constraint — read before raising `maxReplicas`:** the hub's state is
 per-process. The Container App is pinned to `maxReplicas: 1` (see

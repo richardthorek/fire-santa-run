@@ -17,6 +17,7 @@ import { NavigationMenu } from '../components/NavigationMenu';
 import { NavigationStopList } from '../components/NavigationStopList';
 import { NAV } from '../components/navigatorTheme';
 import { BroadcastHealthBanner } from '../components/BroadcastHealthBanner';
+import { enqueueAction } from '../storage/syncQueue';
 import { useDialog } from '../components/ui/dialogContext';
 import { clearStoredToken } from '../auth/suiteAuth';
 import { stopDisplayName, type NavigationLegStatus } from '../utils/navigation';
@@ -97,6 +98,15 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
     status: route.status,
     startedAt: route.startedAt,
   });
+  /** Save a run that has ended. If the save fails, queue it to be sent again. */
+  const saveEndedRun = useCallback(async (endedRoute: Route) => {
+    try {
+      await saveRoute(endedRoute);
+    } catch (error) {
+      console.error('Failed to save the ended run, queued to retry:', error);
+      await enqueueAction({ type: 'save-route', brigadeId: endedRoute.brigadeId, payload: endedRoute });
+    }
+  }, [saveRoute]);
   const navigate = useNavigate();
   const location = useLocation();
   const { remainingMs: sessionRemainingMs } = useSessionExpiry();
@@ -128,7 +138,7 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   } = useNavigation({
     route,
     onRerouted: (update) => handleReroutedRef.current(update),
-  onRouteComplete: async (finalRerouteCount, finalRoute) => {
+    onRouteComplete: async (finalRerouteCount, finalRoute) => {
       // Mark route as completed, saving the reroute count for summary display.
       // `finalRoute` (passed by the hook) already includes the very last
       // waypoint's completion — reading `updatedRoute` here would still be
@@ -144,11 +154,10 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
           ? Math.floor((now - new Date(runMetaRef.current.startedAt).getTime()) / 1000)
           : undefined,
       };
-      await saveRoute(completedRoute);
-
       // Tell open tracking pages the run is done so they flip to the
-      // thank-you state live instead of waiting for a refresh.
+      // thank-you state live. Sent before the save, which may be slow or fail.
       broadcastRunCompletedRef.current();
+      await saveEndedRun(completedRoute);
 
       if (onComplete) {
         onComplete();
@@ -280,8 +289,21 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
 
   const handleEmergencyStop = useCallback(() => {
     broadcastRunStatus('aborted', 'Santa has been called away to help. We’ll share a new time as soon as we can.');
+    // Only a live run can end: the navigator also opens on planned runs.
+    const { status, startedAt } = runMetaRef.current;
+    if (status === 'active') {
+      const now = Date.now();
+      void saveEndedRun({
+        ...updatedRoute,
+        startedAt,
+        status: 'completed',
+        endedEarly: true,
+        completedAt: new Date(now).toISOString(),
+        actualDuration: startedAt ? Math.floor((now - new Date(startedAt).getTime()) / 1000) : undefined,
+      });
+    }
     handleStopNavigation();
-  }, [broadcastRunStatus, handleStopNavigation]);
+  }, [broadcastRunStatus, handleStopNavigation, saveEndedRun, updatedRoute]);
 
   // Done: the driver marks the current stop done. Only within the one
   // arrival radius (ARRIVAL_RADIUS_M), the same one the automatic arrival uses.

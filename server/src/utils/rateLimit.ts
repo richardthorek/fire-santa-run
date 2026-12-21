@@ -1,4 +1,6 @@
 import type { Context, Next } from 'hono';
+import { isIP } from 'node:net';
+import { isCloudflareAddress } from './cloudflare.js';
 
 /**
  * Fixed-window in-memory rate limiter for the realtime endpoints
@@ -29,12 +31,22 @@ const MAX_TRACKED_KEYS = 10000;
  * caller mint an unlimited number of fresh rate-limit buckets just by
  * sending a different left-most value each time, defeating every limiter
  * that uses this key.
+ *
+ * Production sits behind Cloudflare, so that last hop is a Cloudflare edge
+ * address shared by many visitors. In that case, and only then,
+ * CF-Connecting-IP (set by Cloudflare, overwriting anything the caller sent)
+ * names the real client.
  */
 export function clientIp(c: Context): string {
   const forwarded = c.req.header('x-forwarded-for');
   if (forwarded) {
     const hops = forwarded.split(',').map((h) => h.trim()).filter(Boolean);
-    if (hops.length > 0) return hops[hops.length - 1];
+    if (hops.length > 0) {
+      const lastHop = hops[hops.length - 1].replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1'); // drop an IPv4 port
+      const connectingIp = c.req.header('cf-connecting-ip')?.trim();
+      if (connectingIp && isIP(connectingIp) && isCloudflareAddress(lastHop)) return connectingIp;
+      return lastHop;
+    }
   }
   return c.req.header('x-client-ip') || 'unknown';
 }
@@ -49,12 +61,17 @@ export interface RateLimitOptions {
 }
 
 /**
- * Count one request against a fixed-window per-IP limit. Returns null when the
+ * Count one request against a fixed-window limit, per IP unless the caller
+ * names another client key (such as a signed-in user). Returns null when the
  * request is allowed, or the seconds until the window resets when it is over
  * the limit. Exposed so a handler can limit only an expensive branch.
  */
-export function consumeRateLimit(c: Context, { name, limit, windowMs }: RateLimitOptions): number | null {
-  const key = `${name}:${clientIp(c)}`;
+export function consumeRateLimit(
+  c: Context,
+  { name, limit, windowMs }: RateLimitOptions,
+  client: string = clientIp(c),
+): number | null {
+  const key = `${name}:${client}`;
   const now = Date.now();
 
   let entry = buckets.get(key);
@@ -80,14 +97,17 @@ export function consumeRateLimit(c: Context, { name, limit, windowMs }: RateLimi
   return null;
 }
 
+/** The 429 sent when a caller is over a limit. */
+export function tooManyRequests(c: Context, retryAfterSeconds: number): Response {
+  c.header('Retry-After', String(retryAfterSeconds));
+  return c.json({ error: 'Too many requests — please slow down' }, 429);
+}
+
 /** Hono middleware enforcing a fixed-window per-IP rate limit. */
 export function rateLimit(options: RateLimitOptions) {
   return async (c: Context, next: Next) => {
     const retryAfterSeconds = consumeRateLimit(c, options);
-    if (retryAfterSeconds !== null) {
-      c.header('Retry-After', String(retryAfterSeconds));
-      return c.json({ error: 'Too many requests — please slow down' }, 429);
-    }
+    if (retryAfterSeconds !== null) return tooManyRequests(c, retryAfterSeconds);
     await next();
   };
 }

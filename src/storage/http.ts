@@ -211,7 +211,8 @@ export class HttpStorageAdapter implements IStorageAdapter {
 
   // Templates
   async getTemplates(brigadeId: string): Promise<RouteTemplate[]> {
-    const response = await fetch(`${this.apiBaseUrl}/templates?brigadeId=${encodeURIComponent(brigadeId)}`);
+    const authHeaders = await this.getAuthHeaders();
+    const response = await fetch(`${this.apiBaseUrl}/templates?brigadeId=${encodeURIComponent(brigadeId)}`, { headers: { ...authHeaders } });
     if (!response.ok) {
       throw new Error(`Failed to fetch templates: ${response.statusText}`);
     }
@@ -219,7 +220,8 @@ export class HttpStorageAdapter implements IStorageAdapter {
   }
 
   async getTemplate(brigadeId: string, templateId: string): Promise<RouteTemplate | null> {
-    const response = await fetch(`${this.apiBaseUrl}/templates/${encodeURIComponent(templateId)}?brigadeId=${encodeURIComponent(brigadeId)}`);
+    const authHeaders = await this.getAuthHeaders();
+    const response = await fetch(`${this.apiBaseUrl}/templates/${encodeURIComponent(templateId)}?brigadeId=${encodeURIComponent(brigadeId)}`, { headers: { ...authHeaders } });
     if (response.status === 404) {
       return null;
     }

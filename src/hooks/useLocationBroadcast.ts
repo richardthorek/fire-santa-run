@@ -34,6 +34,15 @@ const BROADCAST_INTERVAL_MS = 5000; // 5 seconds
 /** Consecutive failures (after any auth-expired retry) before health drops from 'degraded' to 'failing'. */
 const FAILING_THRESHOLD = 2;
 
+/** Waits between attempts to deliver the end of a run, about ten minutes in all. */
+const FINAL_STATUS_RETRY_MS = [2_000, 5_000, 10_000, 20_000, 30_000, ...Array<number>(9).fill(60_000)];
+/**
+ * The latest status send per route. Retries outlive the navigator screen, so
+ * this is module-level: a newer status, or a navigator reopened on the same
+ * run, stops an older send from being repeated.
+ */
+const latestStatusSend = new Map<string, symbol>();
+
 export type BroadcastHealth = 'ok' | 'degraded' | 'failing' | 'auth-expired';
 
 export function useLocationBroadcast({
@@ -114,15 +123,34 @@ export function useLocationBroadcast({
     }
   }, [sendLocationRaw, recordSendResult]);
 
-  /** Sends a run-status update, retrying once after a successful silent auth restore. */
+  useEffect(() => {
+    latestStatusSend.delete(routeId);
+  }, [routeId]);
+
+  /**
+   * Sends a run-status update, retrying once after a successful silent auth
+   * restore. The end of a run ('completed'/'aborted') is what takes it off the
+   * live map, so that one keeps trying through lost signal and server errors.
+   */
   const sendRunStatus = useCallback(async (status: RunStatus, message?: string) => {
-    const result = await sendRunStatusRaw(status, message);
-    const outcome = await recordSendResult(result);
-    if (outcome === 'retry') {
-      const retryResult = await sendRunStatusRaw(status, message);
-      await recordSendResult(retryResult);
+    const sendId = Symbol(status);
+    latestStatusSend.set(routeId, sendId);
+    const isFinal = status === 'completed' || status === 'aborted';
+    const endedAt = Date.now();
+    const send = () => (isFinal ? sendRunStatusRaw(status, message, endedAt) : sendRunStatusRaw(status, message));
+
+    for (let attempt = 0; ; attempt++) {
+      let result = await send();
+      if (await recordSendResult(result) === 'retry') {
+        result = await send();
+        await recordSendResult(result);
+      }
+      const canRetry = !result.ok && (result.status === undefined || result.status === 429 || result.status >= 500);
+      if (!isFinal || !canRetry || attempt >= FINAL_STATUS_RETRY_MS.length) return;
+      await new Promise(resolve => setTimeout(resolve, FINAL_STATUS_RETRY_MS[attempt]));
+      if (latestStatusSend.get(routeId) !== sendId) return;
     }
-  }, [sendRunStatusRaw, recordSendResult]);
+  }, [routeId, sendRunStatusRaw, recordSendResult]);
 
   useEffect(() => {
     // Always require an active navigation session and a known position.
@@ -165,6 +193,9 @@ export function useLocationBroadcast({
    * the thank-you state live, without waiting for a refresh.
    */
   const broadcastRunCompleted = useCallback(() => {
+    // The status is retried and needs no position; the location message can be
+    // queued by the service worker. Either one ends the run on the server.
+    void sendRunStatus('completed');
     const location = lastPositionRef.current;
     if (!location) return;
     sendLocation({
@@ -173,7 +204,7 @@ export function useLocationBroadcast({
       timestamp: Date.now(),
       status: 'completed',
     });
-  }, [routeId, sendLocation]);
+  }, [routeId, sendLocation, sendRunStatus]);
 
   /**
    * Push a live run status to viewers — pause (temporary hold), abort (called

@@ -16,6 +16,9 @@ const DB_NAME = 'fire-santa-run-sync';
 const DB_VERSION = 1;
 const QUEUE_STORE = 'sync-queue';
 
+/** Fired on `window` after an action is queued, so an open screen can send it. */
+export const QUEUE_CHANGED_EVENT = 'sync-queue-changed';
+
 export type SyncActionType = 'save-route' | 'delete-route';
 
 export interface SyncAction {
@@ -86,6 +89,7 @@ export async function enqueueAction(
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onerror = () => { db.close(); reject(tx.error); };
     });
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(QUEUE_CHANGED_EVENT));
   } catch (err) {
     // Best-effort; warn but don't crash the calling code.
     console.warn('[SyncQueue] Failed to enqueue action:', err);

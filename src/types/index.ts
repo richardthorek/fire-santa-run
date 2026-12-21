@@ -79,6 +79,8 @@ export interface Route {
   publishedAt?: string;
   startedAt?: string;
   completedAt?: string;
+  /** The crew was called away before the last stop. Only set on a completed run. */
+  endedEarly?: boolean;
   shareableLink?: string;
   qrCodeUrl?: string;
   viewCount?: number;
