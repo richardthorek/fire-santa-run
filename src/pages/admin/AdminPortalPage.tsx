@@ -16,12 +16,14 @@ import { useAuth } from '../../context';
 import { SEO } from '../../components/SEO';
 import { useDialog } from '../../components/ui/dialogContext';
 import { adminApi, AdminApiError, type AdminOverview, type AdminBrigade, type AdminRoute, type AdminUser, type ModerationFlag } from './adminApi';
+import { StatsTab } from './StatsTab';
 import './AdminPortalPage.css';
 
-type TabId = 'overview' | 'brigades' | 'runs' | 'users' | 'moderation';
+type TabId = 'overview' | 'stats' | 'brigades' | 'runs' | 'users' | 'moderation';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'stats', label: 'Stats' },
   { id: 'brigades', label: 'Brigades' },
   { id: 'runs', label: 'Runs' },
   { id: 'users', label: 'Users' },
@@ -145,6 +147,7 @@ export function AdminPortalPage() {
 
       <div className="ap__content" role="tabpanel">
         {tab === 'overview' && <OverviewTab res={overview} />}
+        {tab === 'stats' && <StatsTab />}
         {tab === 'brigades' && <BrigadesTab onChange={overview.reload} />}
         {tab === 'runs' && <RunsTab onChange={overview.reload} />}
         {tab === 'users' && <UsersTab />}

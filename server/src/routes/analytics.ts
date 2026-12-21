@@ -3,6 +3,7 @@ import { getTableClient, isDevMode } from '../utils/storage.js';
 import { validateToken, checkBrigadeAccess } from '../utils/auth.js';
 import { hub } from '../realtime/hub.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
+import { computePeakConcurrent } from '../utils/runStats.js';
 
 // Two bugs found here during the 2026-09 api/ removal:
 // 1. This file's dev table names didn't match the rest of server/src/, so in
@@ -187,25 +188,9 @@ analyticsRouter.get('/routes/:routeId', async (c) => {
       ? totalViewDuration / durationsInSeconds.length
       : 0;
 
-    // Calculate peak concurrent viewers
-    const events: Array<{ timestamp: number; delta: number }> = [];
-    sessionList.forEach(session => {
-      const joinTime = new Date(session.joinedAt).getTime();
-      events.push({ timestamp: joinTime, delta: 1 });
-
-      if (session.leftAt) {
-        const leaveTime = new Date(session.leftAt).getTime();
-        events.push({ timestamp: leaveTime, delta: -1 });
-      }
-    });
-
-    events.sort((a, b) => a.timestamp - b.timestamp);
-    let currentViewers = 0;
-    let peakConcurrentViewers = 0;
-    events.forEach(event => {
-      currentViewers += event.delta;
-      peakConcurrentViewers = Math.max(peakConcurrentViewers, currentViewers);
-    });
+    // Peak concurrent viewers. Sessions with no leftAt are capped at the
+    // open-session timeout so a closed tab cannot count as watching forever.
+    const peakConcurrentViewers = computePeakConcurrent(sessionList);
 
     // Calculate viewers by source
     const viewersBySource: Record<string, number> = {};
