@@ -1,3 +1,4 @@
+import { endExpiredRuns } from './utils/runEnd.js';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Server } from 'node:http';
@@ -118,6 +119,14 @@ console.log(`   Dev mode     : ${process.env.DEV_MODE === 'true'}`);
 const server = serve({ fetch: app.fetch, port }, (info) => {
   console.log(`\u2705 Server listening on http://localhost:${info.port}`);
 }) as Server;
+
+// End live runs that have reached their end (midnight in their own zone, or an
+// organiser's "Stop in X hours"). Checked every minute while this replica is
+// warm; the hourly scheduled job covers the time it is scaled to zero.
+const runEndTimer = setInterval(() => {
+  endExpiredRuns().catch((err: unknown) => console.error('[runEnd] sweep failed:', err));
+}, 60_000);
+runEndTimer.unref();
 
 // Attach the native realtime WebSocket endpoint (/api/ws) to the same HTTP
 // server. This replaces Azure Web PubSub: fan-out happens in-process, with no

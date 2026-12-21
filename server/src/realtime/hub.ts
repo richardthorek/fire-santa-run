@@ -210,7 +210,7 @@ export const hub = {
    * Cached and replayed to new joiners so a viewer arriving after Santa is
    * paused or has been called away sees that state immediately.
    */
-  setRunStatus(routeId: string, message: { type: 'run-status'; routeId: string; status: string; message?: string; timestamp: number }): void {
+  setRunStatus(routeId: string, message: { type: 'run-status'; routeId: string; status: string; message?: string; endsAt?: string; timestamp: number }): void {
     const conns = getRoute(routeId);
     conns.runStatusValue = message.status;
     conns.lastRunStatus = JSON.stringify(message);
