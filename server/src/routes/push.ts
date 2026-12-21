@@ -17,23 +17,13 @@ import {
   deleteSubscription,
 } from '../utils/push.js';
 import { isAllowedPushEndpoint } from '../utils/pushEndpoint.js';
+import { findRouteEntityById } from '../utils/publicRouteLookup.js';
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
 
-function escapeODataValue(value: string): string {
-  return value.replace(/'/g, "''");
-}
-
 async function routeExists(routeId: string): Promise<boolean> {
   const client = await getTableClient(ROUTES_TABLE);
-  const entities = client.listEntities({
-    queryOptions: { filter: `RowKey eq '${escapeODataValue(routeId)}'` },
-  });
-  for await (const _ of entities) {
-    void _;
-    return true;
-  }
-  return false;
+  return (await findRouteEntityById(client, routeId)) !== null;
 }
 
 export const pushRouter = new Hono();

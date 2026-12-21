@@ -1,4 +1,5 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { brigadesRouter } from './routes/brigades.js';
 import { routesRouter } from './routes/routes.js';
 import { usersRouter } from './routes/users.js';
@@ -116,6 +117,20 @@ export function createApp() {
       }
     }
   });
+
+  // Request body caps. Must be registered before the routers below: Hono runs
+  // middleware in registration order, so the small limit on anonymous public
+  // POSTs is checked first and the 2 MiB default for the rest of /api cannot
+  // override it. Legitimate route saves with geometry fit under the default.
+  const payloadTooLarge = (c: Context) => c.json({ error: 'Payload too large' }, 413);
+  const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: payloadTooLarge });
+  const defaultBody = bodyLimit({ maxSize: 2 * 1024 * 1024, onError: payloadTooLarge });
+  app.use('/api/push/subscribe', smallBody);
+  app.use('/api/push/unsubscribe', smallBody);
+  app.use('/api/viewer-pins', smallBody);
+  // Error reports carry untrimmed stack traces, so they get more room.
+  app.use('/api/client-errors', bodyLimit({ maxSize: 64 * 1024, onError: payloadTooLarge }));
+  app.use('/api/*', defaultBody);
 
   // Health, readiness, and client telemetry ingestion.
   app.route('/api', healthRouter);

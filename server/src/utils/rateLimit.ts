@@ -38,17 +38,22 @@ const MAX_TRACKED_KEYS = 10000;
  * names the real client.
  */
 export function clientIp(c: Context): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) {
-    const hops = forwarded.split(',').map((h) => h.trim()).filter(Boolean);
-    if (hops.length > 0) {
-      const lastHop = hops[hops.length - 1].replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1'); // drop an IPv4 port
-      const connectingIp = c.req.header('cf-connecting-ip')?.trim();
-      if (connectingIp && isIP(connectingIp) && isCloudflareAddress(lastHop)) return connectingIp;
-      return lastHop;
-    }
-  }
-  return c.req.header('x-client-ip') || 'unknown';
+  return forwardedClientIp((name) => c.req.header(name)) ?? (c.req.header('x-client-ip') || 'unknown');
+}
+
+/**
+ * The address named by the proxy headers above, or null when there is no
+ * X-Forwarded-For. Takes a header getter so the WebSocket upgrade, which has
+ * no Hono context, derives addresses the same way.
+ */
+export function forwardedClientIp(header: (name: string) => string | undefined): string | null {
+  const forwarded = header('x-forwarded-for');
+  const hops = forwarded?.split(',').map((h) => h.trim()).filter(Boolean) ?? [];
+  if (hops.length === 0) return null;
+  const lastHop = hops[hops.length - 1].replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1'); // drop an IPv4 port
+  const connectingIp = header('cf-connecting-ip')?.trim();
+  if (connectingIp && isIP(connectingIp) && isCloudflareAddress(lastHop)) return connectingIp;
+  return lastHop;
 }
 
 export interface RateLimitOptions {
