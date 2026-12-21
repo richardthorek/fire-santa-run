@@ -16,6 +16,7 @@ import { Hono } from 'hono';
 import { getTableClient, isDevMode } from '../utils/storage.js';
 import { requirePlatformAdmin } from '../utils/auth.js';
 import { listFlags, getFlag, resolveFlag, type ModerationFlagStatus, type ModerationSubjectType } from '../utils/moderation.js';
+import { summariseSessions, type ViewerSessionRecord } from '../utils/runStats.js';
 
 const BRIGADES_TABLE = isDevMode ? 'devbrigades' : 'brigades';
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
@@ -310,6 +311,142 @@ adminRouter.delete('/routes/:id', async (c) => {
   } catch (error) {
     console.error('[admin] delete route failed:', error);
     return c.json({ error: 'Failed to delete route', message: error instanceof Error ? error.message : 'Unknown error' }, 500);
+  }
+});
+
+// ── Run stats & calendar ─────────────────────────────────────────────────────
+
+const STATS_STATUSES = new Set(['draft', 'published', 'active', 'completed']);
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_STATS_RANGE_DAYS = 93;
+const STATS_SESSION_FIELDS = ['sessionId', 'joinedAt', 'leftAt', 'viewDuration', 'shareSource'];
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+async function loadViewerSessions(routeId: string): Promise<ViewerSessionRecord[]> {
+  const client = await getTableClient(VIEWER_SESSIONS_TABLE);
+  const out: ViewerSessionRecord[] = [];
+  for await (const s of client.listEntities<any>({
+    queryOptions: { filter: `PartitionKey eq '${escapeOData(routeId)}'`, select: STATS_SESSION_FIELDS },
+  })) {
+    out.push({
+      sessionId: s.sessionId as string,
+      joinedAt: s.joinedAt as string,
+      leftAt: (s.leftAt as string) || undefined,
+      viewDuration: typeof s.viewDuration === 'number' ? s.viewDuration : undefined,
+      shareSource: (s.shareSource as string) || undefined,
+    });
+  }
+  return out;
+}
+
+/**
+ * Runs whose date falls in [from, to], with viewer totals per run. Drafts are
+ * included; archived runs are not. Viewer data is read from viewersessions, not
+ * the routes.viewCount field, which nothing on the server writes.
+ */
+adminRouter.get('/stats/runs', async (c) => {
+  try {
+    const from = c.req.query('from') || '';
+    const to = c.req.query('to') || '';
+    const brigadeFilter = c.req.query('brigadeId');
+    if (!ISO_DAY.test(from) || !ISO_DAY.test(to) || to < from) {
+      return c.json({ error: 'from and to must be YYYY-MM-DD, with to on or after from' }, 400);
+    }
+    if (daysBetween(from, to) > MAX_STATS_RANGE_DAYS) {
+      return c.json({ error: `Range must be ${MAX_STATS_RANGE_DAYS} days or less` }, 400);
+    }
+
+    const [routesClient, brigadesClient] = await Promise.all([
+      getTableClient(ROUTES_TABLE),
+      getTableClient(BRIGADES_TABLE),
+    ]);
+    const brigadeNames: Record<string, string> = {};
+    for await (const b of brigadesClient.listEntities<any>()) brigadeNames[b.rowKey] = b.name;
+
+    let filter = `date ge '${from}' and date le '${to}'`;
+    if (brigadeFilter) filter += ` and PartitionKey eq '${escapeOData(brigadeFilter)}'`;
+    const matched: any[] = [];
+    for await (const e of routesClient.listEntities<any>({ queryOptions: { filter } })) {
+      if (!STATS_STATUSES.has(e.status)) continue;
+      matched.push(e);
+    }
+
+    const runs = await Promise.all(matched.map(async (e) => {
+      const timeZone = (e.timeZone as string) || undefined;
+      const summary = summariseSessions(await loadViewerSessions(e.rowKey), timeZone);
+      return {
+        routeId: e.rowKey as string,
+        brigadeId: e.partitionKey as string,
+        brigadeName: brigadeNames[e.partitionKey] || '(unknown brigade)',
+        name: (e.name as string) || '',
+        date: e.date as string,
+        startTime: (e.startTime as string) || '',
+        endTime: (e.endTime as string) || '',
+        timeZone: timeZone || '',
+        status: e.status as string,
+        startedAt: (e.startedAt as string) || '',
+        completedAt: (e.completedAt as string) || '',
+        viewerSessions: summary.viewerSessions,
+        uniqueViewers: summary.uniqueViewers,
+        peakConcurrentViewers: summary.peakConcurrentViewers,
+        averageViewDurationSec: Math.round(summary.averageViewDurationSec),
+      };
+    }));
+    runs.sort((a, b) => (a.date === b.date ? a.startTime.localeCompare(b.startTime) : a.date.localeCompare(b.date)));
+
+    const totals = runs.reduce(
+      (t, r) => ({
+        runs: t.runs + 1,
+        viewerSessions: t.viewerSessions + r.viewerSessions,
+        // Sum of per-run unique viewers. A person who watched two runs counts once in each.
+        uniqueViewersSummed: t.uniqueViewersSummed + r.uniqueViewers,
+      }),
+      { runs: 0, viewerSessions: 0, uniqueViewersSummed: 0 },
+    );
+
+    return c.json({ from, to, runs, totals, generatedAt: new Date().toISOString() });
+  } catch (error) {
+    console.error('[admin] run stats failed:', error);
+    return c.json({ error: 'Failed to build run stats' }, 500);
+  }
+});
+
+/** One run's viewer breakdown: hourly joins in the run's time zone, and the split by share source. */
+adminRouter.get('/stats/runs/:routeId', async (c) => {
+  try {
+    const routeId = c.req.param('routeId');
+    const brigadeId = c.req.query('brigadeId');
+    if (!brigadeId) return c.json({ error: 'Missing brigadeId' }, 400);
+    const routesClient = await getTableClient(ROUTES_TABLE);
+    let e: any;
+    try {
+      e = await routesClient.getEntity<any>(brigadeId, routeId);
+    } catch (err: unknown) {
+      if ((err as { statusCode?: number }).statusCode === 404) return c.json({ error: 'Route not found' }, 404);
+      throw err;
+    }
+    const timeZone = (e.timeZone as string) || undefined;
+    const summary = summariseSessions(await loadViewerSessions(routeId), timeZone);
+    return c.json({
+      route: {
+        routeId,
+        brigadeId,
+        name: (e.name as string) || '',
+        date: e.date as string,
+        startTime: (e.startTime as string) || '',
+        endTime: (e.endTime as string) || '',
+        timeZone: timeZone || '',
+        status: e.status as string,
+      },
+      summary,
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('[admin] run stats detail failed:', error);
+    return c.json({ error: 'Failed to build run stats' }, 500);
   }
 });
 
