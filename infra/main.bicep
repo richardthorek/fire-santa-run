@@ -51,6 +51,11 @@ param minReplicas int = 0
 @maxValue(1)
 param maxReplicas int = 1
 
+@description('Seconds to stay warm after the last request before scaling to zero. Default 14400 (4 hours). Passed through to modules/containerapps.bicep.')
+@minValue(60)
+@maxValue(14400)
+param cooldownPeriod int = 14400
+
 @description('vCPU for the single replica. Default matches the original smallest Consumption allocation. Override for a registration-informed vertical bump around a cluster of known scheduled runs — see infra/modules/containerapps.bicep for the valid vCPU:memory pairing note.')
 param containerCpu string = '0.25'
 
@@ -133,6 +138,7 @@ module containerApps 'modules/containerapps.bicep' = {
     appInsightsConnectionString: monitoring.outputs.connectionString
     minReplicas: minReplicas
     maxReplicas: maxReplicas
+    cooldownPeriod: cooldownPeriod
     containerCpu: containerCpu
     containerMemory: containerMemory
     containerImage: containerImage
