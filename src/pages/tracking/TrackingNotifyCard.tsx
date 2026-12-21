@@ -9,6 +9,8 @@ interface TrackingNotifyCardProps {
   notifyState: 'idle' | 'busy' | 'done';
   notifyError: string | null;
   onNotifyMe: () => void;
+  turningOff: boolean;
+  onTurnOff: () => void;
 }
 
 /** "Notify me" before the run starts, or guidance on browsers that can't subscribe. */
@@ -20,6 +22,8 @@ export function TrackingNotifyCard({
   notifyState,
   notifyError,
   onNotifyMe,
+  turningOff,
+  onTurnOff,
 }: TrackingNotifyCardProps) {
   return (
     <>
@@ -58,20 +62,41 @@ export function TrackingNotifyCard({
       {!demo && !currentLocation && pushPublicKey && pushEnv === 'supported' && (
         <div style={{ marginTop: '0.75rem' }}>
           {notifyState === 'done' ? (
-            <p
-              style={{
-                margin: 0,
-                padding: '0.7rem 1rem',
-                backgroundColor: 'rgba(255, 167, 38, 0.12)',
-                borderRadius: 'var(--border-radius-xs)',
-                borderLeft: '4px solid var(--summer-gold)',
-                fontSize: '0.875rem',
-                color: 'var(--neutral-900)',
-                fontWeight: 600,
-              }}
-            >
-              🔔 You&apos;re on the list — we&apos;ll notify you the moment Santa starts.
-            </p>
+            <>
+              <p
+                style={{
+                  margin: 0,
+                  padding: '0.7rem 1rem',
+                  backgroundColor: 'rgba(255, 167, 38, 0.12)',
+                  borderRadius: 'var(--border-radius-xs)',
+                  borderLeft: '4px solid var(--summer-gold)',
+                  fontSize: '0.875rem',
+                  color: 'var(--neutral-900)',
+                  fontWeight: 600,
+                }}
+              >
+                🔔 You&apos;re on the list — we&apos;ll notify you the moment Santa starts.
+              </p>
+              <button
+                type="button"
+                onClick={onTurnOff}
+                disabled={turningOff}
+                style={{
+                  marginTop: '0.4rem',
+                  minHeight: '44px',
+                  padding: '0.4rem 0.75rem',
+                  border: 'none',
+                  background: 'none',
+                  color: 'var(--neutral-900)',
+                  textDecoration: 'underline',
+                  cursor: turningOff ? 'wait' : 'pointer',
+                  fontSize: '0.875rem',
+                  fontFamily: 'var(--font-body)',
+                }}
+              >
+                {turningOff ? 'Turning off…' : 'Turn off alerts for this run'}
+              </button>
+            </>
           ) : (
             <button
               type="button"

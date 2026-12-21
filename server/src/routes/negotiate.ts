@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { rateLimit } from '../utils/rateLimit.js';
 import { validateToken, checkBrigadeAccess } from '../utils/auth.js';
 import { getTableClient, isDevMode } from '../utils/storage.js';
+import { findRouteEntityById } from '../utils/publicRouteLookup.js';
 import { signWsToken, WS_AUTH_PROTOCOL } from '../realtime/wsToken.js';
 
 const ROUTES_TABLE = isDevMode ? 'devroutes' : 'routes';
@@ -25,18 +26,11 @@ function resolveWsBase(reqUrl: string, hostHeader: string | undefined): string {
   }
 }
 
-function escapeODataValue(value: string): string {
-  return value.replace(/'/g, "''");
-}
-
-/** Resolve which brigade owns a route (routes are keyed by brigadeId partition). */
+/** Resolve which brigade owns a route (routes are keyed by brigadeId partition). Cached per route ID. */
 async function getRouteBrigadeId(routeId: string): Promise<string | null> {
   const client = await getTableClient(ROUTES_TABLE);
-  const entities = client.listEntities({ queryOptions: { filter: `RowKey eq '${escapeODataValue(routeId)}'` } });
-  for await (const entity of entities) {
-    return typeof entity.partitionKey === 'string' ? entity.partitionKey : null;
-  }
-  return null;
+  const entity = await findRouteEntityById(client, routeId);
+  return typeof entity?.partitionKey === 'string' ? entity.partitionKey : null;
 }
 
 export const negotiateRouter = new Hono();

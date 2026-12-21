@@ -1,7 +1,9 @@
+import { endExpiredRuns } from './utils/runEnd.js';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
+import { createTrackingPreviewRouter } from './routes/trackingPreview.js';
 import { validateServerEnv } from './utils/configValidation.js';
 import { attachRealtime } from './realtime/wsServer.js';
 import { initAppInsights } from './utils/appInsights.js';
@@ -72,6 +74,10 @@ app.use(
   }),
 );
 
+// Public run links get the run's own preview tags (crawlers do not run JS).
+// Registered before the static and SPA handlers so /track/:id is not served the generic shell.
+app.route('/', createTrackingPreviewRouter(staticRoot));
+
 // Serve every other real file emitted at the root of the build: the PWA icons
 // (icon.svg, icon-*.png, icon-maskable-*), apple-touch-icon, splash screens,
 // og-image.svg, offline.html, landing-static.html/landing-signin.js. Without
@@ -113,6 +119,14 @@ console.log(`   Dev mode     : ${process.env.DEV_MODE === 'true'}`);
 const server = serve({ fetch: app.fetch, port }, (info) => {
   console.log(`\u2705 Server listening on http://localhost:${info.port}`);
 }) as Server;
+
+// End live runs that have reached their end (midnight in their own zone, or an
+// organiser's "Stop in X hours"). Checked every minute while this replica is
+// warm; the hourly scheduled job covers the time it is scaled to zero.
+const runEndTimer = setInterval(() => {
+  endExpiredRuns().catch((err: unknown) => console.error('[runEnd] sweep failed:', err));
+}, 60_000);
+runEndTimer.unref();
 
 // Attach the native realtime WebSocket endpoint (/api/ws) to the same HTTP
 // server. This replaces Azure Web PubSub: fan-out happens in-process, with no

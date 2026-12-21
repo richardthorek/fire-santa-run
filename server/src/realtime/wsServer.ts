@@ -22,7 +22,7 @@
  * presence on a private set.
  */
 
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { hub, MAX_TOTAL_CONNECTIONS } from './hub.js';
@@ -45,27 +45,51 @@ export function extractWsToken(protocolHeader: string | string[] | undefined, ur
   return url.searchParams.get('token');
 }
 import { alertOps } from '../utils/opsAlert.js';
+import { forwardedClientIp } from '../utils/rateLimit.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 /** Warn well before the hard cap so there's time to react, not just a 503 postmortem. */
 const CONNECTION_WARNING_THRESHOLD = Math.floor(MAX_TOTAL_CONNECTIONS * 0.8);
+/**
+ * Anonymous viewers only; broadcasters and editors are already signed in.
+ * Generous: mobile carriers put many viewers behind one address.
+ */
+const MAX_CONNECTIONS_PER_ADDRESS = 1000;
+/** Clients only send pongs, so anything bigger than this is not a real client. */
+const MAX_PAYLOAD_BYTES = 1024;
+
+function upgradeAddress(req: IncomingMessage): string {
+  const header = (name: string) => {
+    const value = req.headers[name];
+    return Array.isArray(value) ? value.join(',') : value;
+  };
+  return forwardedClientIp(header) ?? req.socket.remoteAddress ?? 'unknown';
+}
 
 interface TaggedSocket extends WebSocket {
   isAlive?: boolean;
 }
 
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
+  // Node drops its own error listener on upgrade; a reset here must not crash.
+  socket.on('error', () => {});
   socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n\r\n`);
   socket.destroy();
 }
 
-export function attachRealtime(server: Server): { drain: () => void } {
+export function attachRealtime(
+  server: Server,
+  { maxPerAddress = MAX_CONNECTIONS_PER_ADDRESS } = {},
+): { drain: () => void } {
   const wss = new WebSocketServer({
     noServer: true,
+    maxPayload: MAX_PAYLOAD_BYTES,
     // Select our auth marker protocol when offered; never echo the token.
     // Returning false (no protocol) for anything else matches prior behaviour.
     handleProtocols: (protocols) => (protocols.has(WS_AUTH_PROTOCOL) ? WS_AUTH_PROTOCOL : false),
   });
+
+  const connectionsByAddress = new Map<string, number>();
 
   server.on('upgrade', (req, socket, head) => {
     let url: URL;
@@ -119,6 +143,27 @@ export function attachRealtime(server: Server): { drain: () => void } {
         'Realtime connections approaching the cap',
         `hub.totalConnections() has crossed ${CONNECTION_WARNING_THRESHOLD} of ${MAX_TOTAL_CONNECTIONS} (80%). No action taken automatically — this is a heads-up while there's still headroom.`,
       );
+    }
+
+    if (role === 'viewer') {
+      const address = upgradeAddress(req);
+      const fromAddress = connectionsByAddress.get(address) ?? 0;
+      if (fromAddress >= maxPerAddress) {
+        alertOps(
+          'connections-per-address',
+          'Realtime per-address connection cap reached',
+          `One client address holds ${maxPerAddress} viewer connections; further viewers from it are rejected with 429.`,
+        );
+        rejectUpgrade(socket, 429, 'Too Many Requests');
+        return;
+      }
+      connectionsByAddress.set(address, fromAddress + 1);
+      // The TCP socket closes exactly once, whether or not the handshake completes.
+      socket.once('close', () => {
+        const remaining = (connectionsByAddress.get(address) ?? 1) - 1;
+        if (remaining > 0) connectionsByAddress.set(address, remaining);
+        else connectionsByAddress.delete(address);
+      });
     }
 
     wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {

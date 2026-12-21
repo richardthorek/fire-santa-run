@@ -3,6 +3,7 @@ import {
   getPushEnvironment,
   getServerPublicKey,
   subscribeToRunStart,
+  unsubscribeFromRunStart,
   hasSubscribedToRoute,
   type PushEnvironmentKind,
 } from '../../utils/push';
@@ -19,6 +20,7 @@ export function usePushNotifications(routeId: string) {
     () => (hasSubscribedToRoute(routeId) ? 'done' : 'idle'),
   );
   const [notifyError, setNotifyError] = useState<string | null>(null);
+  const [turningOff, setTurningOff] = useState(false);
 
   // Discover whether this deployment offers push (once per page). Fetched even
   // when this browser can't subscribe, so we can show install/open-in-browser
@@ -47,5 +49,18 @@ export function usePushNotifications(routeId: string) {
     }
   }, [pushPublicKey, routeId]);
 
-  return { pushPublicKey, pushEnv, notifyState, notifyError, handleNotifyMe };
+  const handleTurnOff = useCallback(async () => {
+    setTurningOff(true);
+    setNotifyError(null);
+    try {
+      await unsubscribeFromRunStart(routeId);
+      setNotifyState('idle');
+    } catch (err) {
+      setNotifyError(err instanceof Error ? err.message : 'Could not turn off notifications.');
+    } finally {
+      setTurningOff(false);
+    }
+  }, [routeId]);
+
+  return { pushPublicKey, pushEnv, notifyState, notifyError, handleNotifyMe, handleTurnOff, turningOff };
 }
