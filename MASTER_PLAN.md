@@ -512,6 +512,19 @@ duplicate fixes are dropped. The personal ETA gives no time estimate while the
 signal is stale. A route can't be published until its driving path and steps
 exist (client gate and server PUT/POST guard), matching what Start Run needs.
 
+### Live run stop, extend and midnight auto-stop (design, 2026-12-21)
+
+Design approved by Rich; build in draft PRs. Nothing here is built yet.
+
+- The stop prompt appears when the last stop is done or skipped: Stop now, Stop in 1 hour, Stop in 2 hours, Extend 1 hour.
+- No answer: the run ends 2 hours after the last stop.
+- Midnight: every run ends at midnight in its own stored time zone (fallback: first stop's zone, then Australia/Sydney). Extend cannot pass it.
+- The server owns status. `POST /broadcast/status` handles start, pause, resume and end (reason: stopped, timed out, midnight, called away) and writes the route row and the hub in one handler. The navigator does not write `status` through the route save. Transitions are validated; a second end is a no-op.
+- Durable `endsAt` on the route; the route stays `active` while live. Viewers show "Live until [time]" and the thank-you state on end. Any change to what the public page shows needs Rich's sign-off first.
+- Deadlines: an in-process check every minute while a replica is warm, plus an hourly GitHub workflow calling a token-protected `/api/jobs/end-expired-runs` (same pattern as the run-plan sweep). The sweep is idempotent.
+- Also in scope: version checks on route saves, and stop progress saved separately from the route save.
+- Depends on PR #526 (finish reliability, throttling, Station Manager outages). Build after it merges.
+
 ## Roadmap — what's next
 
 Ordered by leverage. Public-side items move the needle most because the public
