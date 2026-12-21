@@ -49,6 +49,11 @@ param minReplicas int = 0
 @maxValue(1)
 param maxReplicas int = 1
 
+@description('Seconds the app stays warm after its last request before scaling from the final replica to 0. Applies only to scale-in to zero. Default 3600 (1 hour) so an idle gap between runs does not cold-start the next viewer.')
+@minValue(60)
+@maxValue(7200)
+param cooldownPeriod int = 3600
+
 @description('Container image to deploy. Defaults to a public placeholder so the first `az deployment sub create` succeeds before CI has pushed a real image; CD then runs `az containerapp update --image ...`.')
 param containerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
@@ -207,6 +212,7 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
       scale: {
         minReplicas: minReplicas
         maxReplicas: maxReplicas
+        cooldownPeriod: cooldownPeriod
         rules: [
           {
             name: 'http-concurrency'
