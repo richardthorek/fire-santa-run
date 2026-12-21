@@ -13,6 +13,7 @@ import { telemetryRouter } from './routes/telemetry.js';
 import { pushRouter } from './routes/push.js';
 import { auditRouter } from './routes/audit.js';
 import { ogImageRouter } from './routes/ogImage.js';
+import { templatesRouter } from './routes/templates.js';
 import { adminRouter } from './routes/admin.js';
 
 const isDevMode = process.env.DEV_MODE === 'true';
@@ -148,6 +149,7 @@ export function createApp() {
   app.route('/api/audit', auditRouter);
   app.route('/api', ogImageRouter);
   app.route('/api/admin', adminRouter);
+  app.route('/api/templates', templatesRouter);
 
   return app;
 }

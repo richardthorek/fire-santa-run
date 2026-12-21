@@ -91,6 +91,54 @@ export interface AdminUser {
   lastSeenAt: string;
 }
 
+export interface AdminRunStat {
+  routeId: string;
+  brigadeId: string;
+  brigadeName: string;
+  name: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  timeZone: string;
+  status: 'draft' | 'published' | 'active' | 'completed';
+  startedAt: string;
+  completedAt: string;
+  viewerSessions: number;
+  uniqueViewers: number;
+  peakConcurrentViewers: number;
+  averageViewDurationSec: number;
+}
+
+export interface AdminRunStatsResponse {
+  from: string;
+  to: string;
+  runs: AdminRunStat[];
+  totals: { runs: number; viewerSessions: number; uniqueViewersSummed: number };
+  generatedAt: string;
+}
+
+export interface AdminRunDetail {
+  route: {
+    routeId: string;
+    brigadeId: string;
+    name: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    timeZone: string;
+    status: string;
+  };
+  summary: {
+    viewerSessions: number;
+    uniqueViewers: number;
+    peakConcurrentViewers: number;
+    averageViewDurationSec: number;
+    viewersBySource: Record<string, number>;
+    viewsByHour: { hour: string; count: number }[];
+  };
+  generatedAt: string;
+}
+
 export interface ModerationFlag {
   id: string;
   subjectType: 'brigade' | 'route';
@@ -137,6 +185,11 @@ export const adminApi = {
     request<{ ok: true; removed: Record<string, number> }>(`/routes/${encodeURIComponent(id)}?brigadeId=${encodeURIComponent(brigadeId)}`, { method: 'DELETE' }),
 
   users: () => request<AdminUser[]>('/users'),
+
+  runStats: (from: string, to: string) =>
+    request<AdminRunStatsResponse>(`/stats/runs?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  runStatDetail: (routeId: string, brigadeId: string) =>
+    request<AdminRunDetail>(`/stats/runs/${encodeURIComponent(routeId)}?brigadeId=${encodeURIComponent(brigadeId)}`),
 
   moderation: (status?: ModerationFlag['status']) =>
     request<ModerationFlag[]>(`/moderation${status ? `?status=${status}` : ''}`),

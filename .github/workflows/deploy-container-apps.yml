@@ -218,6 +218,8 @@ jobs:
   # WebSocket. So during December, block auto-deploy on push. Override ONLY via
   # a deliberate action by someone with write/admin access: a workflow_dispatch
   # run with force_deploy=true, or repo variable DEPLOY_FREEZE_OVERRIDE=true.
+  # Both overrides count only when the run is on refs/heads/main, so a run
+  # started from a feature branch cannot unlock production.
   # A commit-message marker is deliberately NOT honoured — anyone who can land
   # a commit on main (incl. a squash-merged PR title/body) could otherwise
   # unlock production during live runs without a separate, auditable step.
@@ -236,21 +238,25 @@ jobs:
         # script — `env` values are not shell-evaluated.
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           FORCE_DEPLOY: ${{ github.event.inputs.force_deploy }}
           FREEZE_OVERRIDE: ${{ vars.DEPLOY_FREEZE_OVERRIDE }}
         run: |
           MONTH=$(date -u +%m)
           OVERRIDE="false"
-          # force_deploy only exists on workflow_dispatch; gate on the event too.
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$FORCE_DEPLOY" == "true" ]]; then OVERRIDE="true"; fi
-          if [[ "$FREEZE_OVERRIDE" == "true" ]]; then OVERRIDE="true"; fi
+          # Overrides are honoured only from main, whatever the event.
+          if [[ "$REF" == "refs/heads/main" ]]; then
+            # force_deploy only exists on workflow_dispatch; gate on the event too.
+            if [[ "$EVENT_NAME" == "workflow_dispatch" && "$FORCE_DEPLOY" == "true" ]]; then OVERRIDE="true"; fi
+            if [[ "$FREEZE_OVERRIDE" == "true" ]]; then OVERRIDE="true"; fi
+          fi
 
           FROZEN="false"
           if [[ "$MONTH" == "12" && "$OVERRIDE" != "true" ]]; then FROZEN="true"; fi
           echo "frozen=$FROZEN" >> "$GITHUB_OUTPUT"
 
           if [[ "$FROZEN" == "true" ]]; then
-            echo "::warning::December deploy freeze active — skipping deploy to protect live Santa runs (single-replica realtime hub). Override with a workflow_dispatch run (force_deploy=true) or repo variable DEPLOY_FREEZE_OVERRIDE=true. Commit-message markers are not honoured."
+            echo "::warning::December deploy freeze active — skipping deploy to protect live Santa runs (single-replica realtime hub). Override with a workflow_dispatch run from main (force_deploy=true) or repo variable DEPLOY_FREEZE_OVERRIDE=true. Commit-message markers are not honoured."
           else
             echo "Deploy freeze not active (month=$MONTH, override=$OVERRIDE)."
           fi

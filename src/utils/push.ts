@@ -76,6 +76,15 @@ export function hasSubscribedToRoute(routeId: string): boolean {
   }
 }
 
+function forgetSubscription(routeId: string): void {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SUBSCRIBED_KEY) || '[]') as string[];
+    localStorage.setItem(SUBSCRIBED_KEY, JSON.stringify(stored.filter((id) => id !== routeId)));
+  } catch {
+    // Best-effort only.
+  }
+}
+
 function rememberSubscription(routeId: string): void {
   try {
     const stored = JSON.parse(localStorage.getItem(SUBSCRIBED_KEY) || '[]') as string[];
@@ -141,4 +150,25 @@ export async function subscribeToRunStart(routeId: string, publicKey: string): P
   }
 
   rememberSubscription(routeId);
+}
+
+/**
+ * Turn off "Notify me" for one run: removes this browser's server subscription
+ * for the route only, so alerts for other runs keep working. Throws with a
+ * user-presentable message if the server cannot remove it.
+ */
+export async function unsubscribeFromRunStart(routeId: string): Promise<void> {
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    const response = await fetch(`${API_BASE_URL}/push/unsubscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routeId, endpoint: subscription.endpoint }),
+    });
+    if (!response.ok) {
+      throw new Error('Could not turn off notifications. Please try again.');
+    }
+  }
+  forgetSubscription(routeId);
 }
