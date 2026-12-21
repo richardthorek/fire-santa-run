@@ -5,6 +5,7 @@ import { validateToken, checkBrigadeAccess, type AuthResult } from '../utils/aut
 import { getTableClient, isDevMode } from '../utils/storage.js';
 import { notifyRunStartOnce } from '../utils/push.js';
 import { finishRun, isFromEarlierRun } from '../utils/finishRun.js';
+import { setRunEndsAt } from '../utils/runEnd.js';
 import { hub } from '../realtime/hub.js';
 import { alertOps } from '../utils/opsAlert.js';
 import { emitMetric } from '../utils/telemetryMetrics.js';
@@ -296,7 +297,7 @@ type RunStatusValue = (typeof VALID_RUN_STATUSES)[number];
 broadcastRouter.post('/broadcast/status', async (c) => {
   try {
     const body = await c.req.json().catch(() => ({})) as {
-      routeId?: string; status?: string; message?: string; timestamp?: number;
+      routeId?: string; status?: string; message?: string; timestamp?: number; endsAt?: string;
     };
 
     if (!body.routeId || typeof body.routeId !== 'string') {
@@ -315,6 +316,27 @@ broadcastRouter.post('/broadcast/status', async (c) => {
       return c.json({ success: true, routeId: body.routeId, ignored: true }, 200);
     }
 
+    // Only a live run can pause, resume, be ended or have its end moved. A
+    // run the organiser has reset or already finished must not be revived.
+    if (ownerCheck.route.status !== 'active') {
+      return c.json({ error: 'Run not active', message: 'This run is not live, so its status can\'t change.' }, 409);
+    }
+
+    // "Stop in X hours" / "Extend" sets a new end, clamped to the run's midnight.
+    let endsAt: string | undefined;
+    if (body.endsAt !== undefined) {
+      const result = await setRunEndsAt(ownerCheck.brigadeId, body.routeId, String(body.endsAt), Date.now());
+      if (!result.ok) {
+        const message = result.reason === 'past-cutoff'
+          ? 'This run ends at midnight, so it can\'t run any later.'
+          : result.reason === 'not-active'
+            ? 'This run is not live, so its end can\'t change.'
+            : 'The new end time must be in the future.';
+        return c.json({ error: 'End not changed', reason: result.reason, message }, 409);
+      }
+      endsAt = result.endsAt;
+    }
+
     // Captured before setRunStatus overwrites it, so a true "go live" (no
     // prior status on this route) can be told apart from a resume-from-pause.
     const previousStatus = hub.getRunStatus(body.routeId);
@@ -325,6 +347,7 @@ broadcastRouter.post('/broadcast/status', async (c) => {
       status: body.status as RunStatusValue,
       // Trim any operator note to a safe length before it reaches public viewers.
       message: body.message ? String(body.message).slice(0, 160) : undefined,
+      endsAt,
       timestamp: Date.now(),
     };
 
@@ -339,7 +362,7 @@ broadcastRouter.post('/broadcast/status', async (c) => {
       await finishRun(ownerCheck.brigadeId, body.routeId, message.status, endedAt);
     }
 
-    return c.json({ success: true, routeId: body.routeId, status: message.status }, 200);
+    return c.json({ success: true, routeId: body.routeId, status: message.status, endsAt }, 200);
   } catch (error: unknown) {
     console.error('Error broadcasting run status:', error);
     recordBroadcastFailure('POST /broadcast/status');
