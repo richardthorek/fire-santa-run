@@ -3,6 +3,7 @@
  * The end of a run, broadcast limits, and Station Manager outages: the parts
  * of the realtime API that keep a live run on the map and take it off again.
  */
+import { todayIn } from '../utils/runStartDate';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
 
@@ -111,6 +112,8 @@ beforeEach(() => {
   store({
     partitionKey: PK, rowKey: routeId, name: 'Run', status: 'active',
     startedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    // A run goes live only on its own date, judged in its own zone.
+    date: todayIn('Australia/Sydney'), timeZone: 'Australia/Sydney',
   });
 });
 

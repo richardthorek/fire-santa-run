@@ -9,6 +9,7 @@ import { fromChunkedProps, toChunkedProps } from '../utils/chunkedJson.js';
 import { buildPlan, sendPlan, isPlausibleEmail, fetchRouteBaseMap, planInputFromRoute } from '../utils/runPlanService.js';
 import { buildPosterPdf, buildQrPng, loadPosterLogo } from '../utils/posterPdf.js';
 import { zonedDateTimeToEpoch } from '../utils/zonedTime.js';
+import { canGoLiveOn } from '../utils/runStartDate.js';
 import { formatClockWithZone, isKnownTimeZone, resolveRouteTimeZone, shortTimeZoneName, timeZoneForRouteStart } from '../utils/timeZone.js';
 import { redactForPublic } from '../utils/routeRedaction.js';
 import { mergeRouteUpdate } from '../utils/routeMerge.js';
@@ -458,6 +459,22 @@ routesRouter.put('/:id', async (c) => {
           { error: 'Invalid publish date', message: 'This route\'s date is in the past — update the date before publishing.' },
           422,
         );
+      }
+
+      // Only a planned run (draft or published) starts here. A finished run is
+      // not revived by this check; mergeRouteUpdate keeps it finished.
+      if (route.status === 'active' && (existingRoute?.status === 'published' || existingRoute?.status === 'draft')) {
+        const goLiveDate = route.date ?? existingRoute?.date;
+        const goLiveZone = resolveRouteTimeZone({
+          timeZone: route.timeZone ?? existingRoute?.timeZone,
+          waypoints: route.waypoints ?? existingRoute?.waypoints,
+        } as never);
+        if (!canGoLiveOn(goLiveDate, goLiveZone)) {
+          return c.json(
+            { error: 'Not today', message: 'A run can only go live on its own date. Check the date and time zone, or start it on the day.' },
+            422,
+          );
+        }
       }
 
       if (attempt === 1) {
