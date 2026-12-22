@@ -79,7 +79,7 @@ describe('ending a run from the navigator', () => {
   it('stop in an hour leaves the navigator and keeps the run live until then', async () => {
     const { onExit } = open(route);
     await act(async () => { await h.navOptions!.onRouteComplete(0, route); });
-    fireEvent.click(screen.getByRole('button', { name: 'Stop in 1 hour' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show run ended in 1 hour' }));
 
     expect(h.broadcastRunStatus).toHaveBeenLastCalledWith('active', undefined, expect.any(String));
     expect(h.saveRoute).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ describe('ending a run from the navigator', () => {
     h.saveRoute.mockRejectedValue(new Error('no signal'));
     const { onComplete } = open(route);
     await act(async () => { await h.navOptions!.onRouteComplete(1, route); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop now' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show run ended now' })); });
 
     expect(h.broadcastRunCompleted.mock.invocationCallOrder[0]).toBeLessThan(h.saveRoute.mock.invocationCallOrder[0]);
     expect(h.enqueueAction).toHaveBeenCalledWith({

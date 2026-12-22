@@ -38,18 +38,18 @@ export function StopPrompt({ onStopNow, onStopIn, onExtend }: StopPromptProps) {
       <h2 id="stop-prompt-title" style={{ margin: 0, fontFamily: 'var(--font-display, inherit)', fontSize: '1.2rem' }}>
         Driving finished
       </h2>
-      <p style={{ margin: 0 }}>Santa is still at the last stop. When should the run stop?</p>
+      <p style={{ margin: 0 }}>Santa is still at the last stop. When should the Santa run show as ended?</p>
       <button type="button" onClick={onStopNow} style={{ ...buttonBase, background: 'var(--santa-red, #D8232A)', color: '#fff' }}>
-        Stop now
+        Show run ended now
       </button>
       <button type="button" onClick={() => onStopIn(1)} style={buttonBase}>
-        Stop in 1 hour
+        Show run ended in 1 hour
       </button>
       <button type="button" onClick={() => onStopIn(2)} style={buttonBase}>
-        Stop in 2 hours
+        Show run ended in 2 hours
       </button>
       <button type="button" onClick={onExtend} style={buttonBase}>
-        Extend 1 hour
+        Extend by 1 hour
       </button>
     </div>
   );
