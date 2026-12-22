@@ -132,12 +132,15 @@ export function useLocationBroadcast({
    * restore. The end of a run ('completed'/'aborted') is what takes it off the
    * live map, so that one keeps trying through lost signal and server errors.
    */
-  const sendRunStatus = useCallback(async (status: RunStatus, message?: string) => {
+  const sendRunStatus = useCallback(async (status: RunStatus, message?: string, endsAt?: string) => {
     const sendId = Symbol(status);
     latestStatusSend.set(routeId, sendId);
     const isFinal = status === 'completed' || status === 'aborted';
     const endedAt = Date.now();
-    const send = () => (isFinal ? sendRunStatusRaw(status, message, endedAt) : sendRunStatusRaw(status, message));
+    const send = () => {
+      if (endsAt !== undefined) return sendRunStatusRaw(status, message, isFinal ? endedAt : undefined, endsAt);
+      return isFinal ? sendRunStatusRaw(status, message, endedAt) : sendRunStatusRaw(status, message);
+    };
 
     for (let attempt = 0; ; attempt++) {
       let result = await send();
@@ -212,7 +215,7 @@ export function useLocationBroadcast({
    * {@link broadcastRunCompleted} path that also carries the final position.
    */
   const broadcastRunStatus = useCallback(
-    (status: RunStatus, message?: string) => sendRunStatus(status, message),
+    (status: RunStatus, message?: string, endsAt?: string) => sendRunStatus(status, message, endsAt),
     [sendRunStatus],
   );
 

@@ -21,6 +21,7 @@ export { RoleBadge } from './RoleBadge';
 export { SkipLink } from './SkipLink';
 export { CountdownTimer } from './CountdownTimer';
 export { ThankYouOverlay } from './ThankYouOverlay';
+export { StopPrompt } from './StopPrompt';
 export { HighlightedText } from './HighlightedText';
 export { RoutePreviewModal } from './RoutePreviewModal';
 export { PrintMenu } from './PrintMenu';

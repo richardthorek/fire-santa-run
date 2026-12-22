@@ -303,7 +303,7 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     onRouteUpdate: handleRouteUpdate,
     enabled: !offline,
   });
-  const { error: connectionError, viewerCount, runStatus, runStatusMessage } = webPubSub;
+  const { error: connectionError, viewerCount, runStatus, runStatusMessage, runEndsAt } = webPubSub;
   const isReconnecting = useIsReconnecting(webPubSub, offline);
 
   useDemoSimulator({
@@ -375,6 +375,9 @@ export function TrackingView({ routeId, demo = false, previewRoute }: TrackingVi
     routeStatus: route.status,
     runStatus: route.status === 'completed' && route.endedEarly ? 'aborted' : runStatus,
     runStatusMessage,
+    endClock: runEndsAt
+      ? new Date(runEndsAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: runTimeZone })
+      : null,
     hasLocation: !!currentLocation,
     street,
     suburb,
