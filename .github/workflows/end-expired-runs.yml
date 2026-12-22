@@ -1,0 +1,42 @@
+name: End Expired Runs
+
+# Ends live runs once their deadline has passed: midnight in each run's own
+# time zone, or the organiser's "Stop in X hours" / "Extend" end. The app runs
+# an in-process check while it is warm; this hourly call covers the time it is
+# scaled to zero. Runs at 5 past each hour, so a run ends up to about an hour
+# after its deadline when the app is cold. Safe to repeat: a run is only ended
+# once.
+
+on:
+  schedule:
+    - cron: '5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    name: End expired live runs
+    environment: copilot
+    steps:
+      - name: Validate configuration
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          JOB_TOKEN: ${{ secrets.RUN_PLAN_JOB_TOKEN }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$JOB_TOKEN" ]; then
+            echo "::error::Needs the APP_URL variable and the RUN_PLAN_JOB_TOKEN secret in the 'copilot' environment."
+            exit 1
+          fi
+
+      - name: Run the sweep
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          JOB_TOKEN: ${{ secrets.RUN_PLAN_JOB_TOKEN }}
+        run: |
+          # Allow for a cold start: the app may be scaled to zero.
+          curl --fail --silent --show-error --retry 3 --retry-delay 20 --max-time 240 \
+            -X POST -H "x-job-token: ${JOB_TOKEN}" \
+            "${APP_URL%/}/api/jobs/end-expired-runs"
