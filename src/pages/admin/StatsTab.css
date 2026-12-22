@@ -67,7 +67,28 @@
 .apst__hour-bar { display: block; height: 10px; background: var(--christmas-green); border-radius: 4px; min-width: 2px; }
 .apst__sources li { display: flex; justify-content: space-between; font-size: 0.9rem; }
 
+/* Phone week list: shown instead of the timeline below 640px */
+.apst__list { display: none; }
+.apst__list-day { background: #fff; border-radius: var(--border-radius, 12px); padding: 12px 16px; box-shadow: var(--ui-shadow); }
+.apst__list-head { margin: 0 0 8px; font-size: 0.95rem; }
+.apst__list-empty { margin: 0; font-size: 0.85rem; }
+.apst__list-runs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.apst__run {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; text-align: left; font: inherit;
+  padding: 8px 12px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; color: #1b1b1b;
+}
+.apst__run-time { font-weight: 700; font-size: 0.9rem; }
+.apst__run-title { font-weight: 600; overflow-wrap: anywhere; }
+.apst__run-meta { font-size: 0.8rem; opacity: 0.9; }
+.apst__run.apst__chip--active, .apst__run.apst__chip--completed { color: #fff; }
+
 @media (max-width: 900px) {
   .apst__month .apst__cell { min-height: 64px; }
   .apst__cell .apst__chip { font-size: 0.7rem; }
+}
+
+@media (max-width: 639px) {
+  .apst__timeline { display: none; }
+  .apst__list { display: flex; flex-direction: column; gap: 12px; }
+  .apst__range { min-width: 0; }
 }

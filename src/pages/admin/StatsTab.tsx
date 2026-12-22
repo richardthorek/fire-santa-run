@@ -126,7 +126,10 @@ export function StatsTab() {
       )}
 
       {current?.data && runs.length > 0 && view === 'week' && (
-        <WeekTimeline days={weekDays(anchor)} byDate={byDate} onSelect={setSelected} selected={selected} />
+        <>
+          <WeekTimeline days={weekDays(anchor)} byDate={byDate} onSelect={setSelected} selected={selected} />
+          <WeekList days={weekDays(anchor)} byDate={byDate} onSelect={setSelected} selected={selected} />
+        </>
       )}
       {current?.data && runs.length > 0 && view === 'month' && (
         <MonthGrid anchor={anchor} byDate={byDate} onSelect={setSelected} selected={selected} />
@@ -191,6 +194,43 @@ function WeekTimeline({ days, byDate, onSelect, selected }: ViewProps & { days: 
               </ul>
             )}
           </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Phone layout for the week: one stacked list per day, since the timeline can't fit a phone width. CSS shows one or the other. */
+function WeekList({ days, byDate, onSelect, selected }: ViewProps & { days: string[] }) {
+  return (
+    <div className="apst__list" role="region" aria-label="Week runs">
+      {days.map((day) => {
+        const runs = byDate.get(day) ?? [];
+        return (
+          <section className="apst__list-day" key={day} aria-labelledby={`apst-list-${day}`}>
+            <h4 id={`apst-list-${day}`} className="apst__list-head">{dayLabel(day, true)}</h4>
+            {runs.length === 0 ? (
+              <p className="apst__muted apst__list-empty">No runs</p>
+            ) : (
+              <ul className="apst__list-runs">
+                {runs.map((r) => (
+                  <li key={`${r.brigadeId}/${r.routeId}`}>
+                    <button
+                      type="button"
+                      className={`apst__run apst__chip--${r.status}${selected?.routeId === r.routeId ? ' apst__bar--selected' : ''}`}
+                      aria-label={runAria(r)}
+                      aria-pressed={selected?.routeId === r.routeId}
+                      onClick={() => onSelect({ routeId: r.routeId, brigadeId: r.brigadeId })}
+                    >
+                      <span className="apst__run-time">{r.startTime || 'No start time'}{r.endTime ? `–${r.endTime}` : ''}</span>
+                      <span className="apst__run-title">{runTitle(r)}</span>
+                      <span className="apst__run-meta">{STATUS_LABEL[r.status]} · {r.uniqueViewers} viewers</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         );
       })}
     </div>
