@@ -58,9 +58,20 @@ export function useMapView(route: Route | null) {
   const waypointMarkerElsRef = useRef<HTMLDivElement[]>([]);
   const lastLocationRef = useRef<[number, number] | null>(null);
 
+  // Route refreshes (status polls, reroute updates, completion) hand back a new
+  // route object for the same run. The map is keyed on the run id instead, so a
+  // refresh no longer tears down and rebuilds the live map under the Santa marker.
+  const routeRef = useRef(route);
+  useEffect(() => {
+    routeRef.current = route;
+  });
+  const routeId = route?.id;
+  const hasRoute = route != null;
+
   // Initialize map
   useEffect(() => {
-    if (!mapContainerRef.current || !route || mapRef.current) return;
+    const current = routeRef.current;
+    if (!mapContainerRef.current || !current || mapRef.current) return;
 
     const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN;
     if (!mapboxToken) {
@@ -71,7 +82,7 @@ export function useMapView(route: Route | null) {
     mapboxgl.accessToken = mapboxToken;
 
     // Frame the whole run (stops and drawn path) clear of the header and sheet.
-    const bounds = routeBounds(route);
+    const bounds = routeBounds(current);
 
     // Create map
     const map = new mapboxgl.Map({
@@ -97,7 +108,7 @@ export function useMapView(route: Route | null) {
 
       // Add waypoint markers with improved styling
       waypointMarkerElsRef.current = [];
-      route.waypoints.forEach((waypoint, index) => {
+      current.waypoints.forEach((waypoint, index) => {
         const el = document.createElement('div');
         el.className = 'waypoint-marker';
         el.style.width = '36px';
@@ -154,7 +165,7 @@ export function useMapView(route: Route | null) {
       waypointMarkerElsRef.current = [];
       setMapLoaded(false);
     };
-  }, [route]);
+  }, [routeId, hasRoute]);
 
   return {
     mapContainerRef,
