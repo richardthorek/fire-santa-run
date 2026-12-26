@@ -476,6 +476,60 @@ export function findNextWaypoint(waypoints: Waypoint[]): Waypoint | null {
   return waypoints.find(wp => !wp.isCompleted) || null;
 }
 
+/** Stops after the current one that are watched for arrival. A stop is
+ *  missed when the truck reaches both of the next two stops and the current
+ *  one was never reached. */
+export const LOOK_AHEAD_STOPS = 2;
+
+/** What the navigator has seen of a stop from the GPS fixes. */
+export interface StopSighting {
+  /** First fix within ARRIVAL_RADIUS_M of the stop, while it was looked ahead to. */
+  reachedAt?: number;
+  /** The fix nearest the stop, for the arrival time of a missed stop. */
+  closest?: { at: number; distance: number };
+}
+
+/**
+ * Record one GPS fix against the current stop and the stops after it. Only
+ * the current stop and the next LOOK_AHEAD_STOPS open stops are watched.
+ */
+export function recordStopSightings(
+  sightings: Map<string, StopSighting>,
+  waypoints: Waypoint[],
+  coordinates: [number, number],
+  at: number,
+): void {
+  const watched = waypoints.filter(wp => !wp.isCompleted).slice(0, LOOK_AHEAD_STOPS + 1);
+  watched.forEach((wp, index) => {
+    const distance = calculateDistance(coordinates, wp.coordinates);
+    const sighting = sightings.get(wp.id) ?? {};
+    if (!sighting.closest || distance < sighting.closest.distance) {
+      sighting.closest = { at, distance };
+    }
+    if (index > 0 && sighting.reachedAt === undefined && distance <= ARRIVAL_RADIUS_M) {
+      sighting.reachedAt = at;
+    }
+    sightings.set(wp.id, sighting);
+  });
+}
+
+/**
+ * The missed stop and the later stops reached, when the current stop was
+ * never reached but the next LOOK_AHEAD_STOPS open stops all were. Null
+ * otherwise.
+ */
+export function findLookAheadMisses(
+  waypoints: Waypoint[],
+  sightings: Map<string, StopSighting>,
+): { missed: Waypoint; reached: Waypoint[] } | null {
+  const open = waypoints.filter(wp => !wp.isCompleted);
+  if (open.length < LOOK_AHEAD_STOPS + 1) return null;
+  const [current, ...later] = open;
+  const ahead = later.slice(0, LOOK_AHEAD_STOPS);
+  if (!ahead.every(wp => sightings.get(wp.id)?.reachedAt !== undefined)) return null;
+  return { missed: current, reached: ahead };
+}
+
 /**
  * Calculate route progress percentage.
  *

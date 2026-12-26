@@ -24,6 +24,7 @@ import {
   computeStepAlongDistances,
   estimateMinutes,
   findCurrentStep,
+  findLookAheadMisses,
   findNextWaypoint,
   formatETA,
   formatHeadToInstruction,
@@ -31,8 +32,10 @@ import {
   isEffectivelyStopped,
   projectOntoRoute,
   pruneFixHistory,
+  recordStopSightings,
   stopDisplayName,
   updateSmoothedSpeed,
+  type StopSighting,
   type TimedFix,
 } from '../utils/navigation';
 import {
@@ -183,6 +186,8 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   // Latest waypoints, updated synchronously on each finish so two finishes in
   // one tick build on each other rather than on a stale render.
   const waypointsRef = useRef<Waypoint[]>(route.waypoints);
+  // What the GPS fixes show of the current stop and the stops after it.
+  const sightingsRef = useRef<Map<string, StopSighting>>(new Map());
 
   // The planned path, kept to rebuild the full run after a reroute.
   const plannedRef = useRef<{ geometry?: GeoJSON.LineString; steps?: NavigationStep[] }>({
@@ -509,7 +514,7 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
   }, []);
 
   /** Mark a stop done or skipped. Idempotent: a finished stop stays finished. */
-  const finishWaypoint = useCallback((waypointId: string, kind: 'done' | 'skipped') => {
+  const finishWaypoint = useCallback((waypointId: string, kind: 'done' | 'skipped' | 'missed', arrivedAt?: string) => {
     if (finishedIdsRef.current.has(waypointId)) return;
     const waypoint = waypointsRef.current.find(wp => wp.id === waypointId);
     if (!waypoint) return;
@@ -520,17 +525,18 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
     };
 
     // Same data as before for both: the stop is marked completed with a time.
-    const actualArrival = new Date().toISOString();
-    const finished = { ...waypoint, isCompleted: true, actualArrival };
+    const actualArrival = arrivedAt ?? new Date().toISOString();
+    const outcome = { isCompleted: true, actualArrival, ...(kind === 'missed' ? { missed: true } : {}) };
+    const finished = { ...waypoint, ...outcome };
     const newWaypoints = waypointsRef.current.map(wp => (wp.id === waypointId ? finished : wp));
     waypointsRef.current = newWaypoints;
 
     setUpdatedRoute(prev => ({
       ...prev,
-      waypoints: prev.waypoints.map(wp => (wp.id === waypointId ? { ...wp, isCompleted: true, actualArrival } : wp)),
+      waypoints: prev.waypoints.map(wp => (wp.id === waypointId ? { ...wp, ...outcome } : wp)),
     }));
     setCompletedWaypointIds(prev => (prev.includes(waypointId) ? prev : [...prev, waypointId]));
-    if (kind === 'skipped') setSkippedWaypointIds(prev => [...prev, waypointId]);
+    if (kind !== 'done') setSkippedWaypointIds(prev => [...prev, waypointId]);
     // The next leg is requested by the effect above on the next render.
     setLeg(null);
     setLegFailed(false);
@@ -663,7 +669,25 @@ export function useNavigation({ route, onRouteComplete, onRerouted, onWaypointCo
       const id = nextWaypoint.id;
       queueMicrotask(() => completeWaypoint(id));
     }
-  }, [isNavigating, position, voiceEnabled, navigationState, activeLeg, completeWaypoint]);
+
+    // Look-ahead: the truck has reached the next two stops but never came
+    // within reach of the current one, so the current one is missed. The
+    // two later stops are done at the times the truck reached them.
+    const now = Date.now();
+    recordStopSightings(sightingsRef.current, waypointsRef.current, position.coordinates, now);
+    const misses = findLookAheadMisses(waypointsRef.current, sightingsRef.current);
+    if (misses) {
+      const toIso = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString());
+      const sightings = sightingsRef.current;
+      const missedId = misses.missed.id;
+      const missedAt = toIso(sightings.get(missedId)?.closest?.at);
+      const reached = misses.reached.map(wp => ({ id: wp.id, at: toIso(sightings.get(wp.id)?.reachedAt) }));
+      queueMicrotask(() => {
+        finishWaypoint(missedId, 'missed', missedAt);
+        for (const stop of reached) finishWaypoint(stop.id, 'done', stop.at);
+      });
+    }
+  }, [isNavigating, position, voiceEnabled, navigationState, activeLeg, completeWaypoint, finishWaypoint]);
 
   // Refresh ETAs every 30 seconds. Keeps completion flags from the latest
   // state so a stop finished meanwhile isn't overwritten.

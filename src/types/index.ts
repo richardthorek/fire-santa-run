@@ -8,6 +8,8 @@ export interface Waypoint {
   actualArrival?: string;
   notes?: string;
   isCompleted: boolean;
+  /** Marked done without the truck reaching it: the navigator went past it. */
+  missed?: boolean;
 }
 
 export type RouteStatus = 'draft' | 'published' | 'active' | 'completed' | 'archived';

@@ -629,3 +629,54 @@ describe('useNavigation: hold before the next automatic arrival', () => {
     expect(onWaypointComplete.mock.calls[0][0]).toMatchObject({ id: 'wp-0' });
   });
 });
+
+describe('useNavigation: look-ahead marks a stop missed', () => {
+  // Stop 0 sits ~220 m off the road, so the truck never comes within reach of it.
+  const FAR: LngLat = [151.2, LAT + 0.002];
+  const ELM: LngLat = [151.218, LAT];
+
+  function missedRoute(): Route {
+    const route = buildRoute();
+    route.waypoints = [
+      { id: 'wp-0', name: 'Far St', coordinates: FAR, order: 0, isCompleted: false },
+      { id: 'wp-1', name: 'Oak St', coordinates: OAK, order: 1, isCompleted: false },
+      { id: 'wp-2', name: 'Pine St', coordinates: PINE, order: 2, isCompleted: false },
+      { id: 'wp-3', name: 'Elm St', coordinates: ELM, order: 3, isCompleted: false },
+    ];
+    return route;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    legCounter = 0;
+    mockGetDirections.mockImplementation(async (coords) => straightLeg(coords[0], coords[coords.length - 1]));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it('marks the stop never reached as missed once the next two are reached, and moves on', async () => {
+    const onWaypointComplete = vi.fn();
+    const { result, rerender } = await startRun({ onWaypointComplete }, START, 90, missedRoute());
+    await act(async () => {
+      vi.advanceTimersByTime(ARRIVAL_DWELL_MS);
+    });
+
+    await tick(rerender, [151.2, LAT]);
+    expect(onWaypointComplete).not.toHaveBeenCalled();
+
+    await tick(rerender, OAK);
+    expect(onWaypointComplete).not.toHaveBeenCalled();
+
+    await tick(rerender, PINE);
+    const last = (id: string) => onWaypointComplete.mock.calls.map(call => call[0]).filter(wp => wp.id === id).pop();
+    expect(last('wp-0')).toMatchObject({ isCompleted: true, missed: true });
+    expect(last('wp-1')).toMatchObject({ isCompleted: true });
+    expect(last('wp-1').missed).toBeUndefined();
+    expect(last('wp-2')).toMatchObject({ isCompleted: true });
+    expect(result.current.navigationState.completedWaypointIds).toEqual(expect.arrayContaining(['wp-0', 'wp-1', 'wp-2']));
+    expect(result.current.navigationState.nextWaypoint?.id).toBe('wp-3');
+  });
+});
