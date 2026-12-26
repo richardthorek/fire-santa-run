@@ -69,6 +69,51 @@ describe('mergeRouteUpdate', () => {
     expect(result.name).toBe('Brand new');
     expect(result.createdBy).toBe('x@y.com');
   });
+
+  describe('while the run is live', () => {
+    const stored = {
+      status: 'active',
+      waypoints: [
+        { id: 'wp-0', name: 'Station', order: 0, coordinates: [151, -33], notes: 'Gate code 1234', isCompleted: false },
+        { id: 'wp-1', name: 'Oak St', order: 1, coordinates: [151.01, -33], notes: 'Old note', isCompleted: false },
+      ],
+    };
+
+    it('keeps stop notes edited during the run when the navigator saves a stale snapshot', () => {
+      const staleSnapshot = {
+        status: 'active',
+        waypoints: [
+          { ...stored.waypoints[0], isCompleted: true, actualArrival: '2026-12-24T08:00:00.000Z' },
+          { ...stored.waypoints[1], notes: 'Old note' },
+        ],
+      };
+      const result = mergeRouteUpdate(stored, staleSnapshot, 'r1', now);
+      const [first, second] = result.waypoints as Array<Record<string, unknown>>;
+      expect(first).toMatchObject({ isCompleted: true, actualArrival: '2026-12-24T08:00:00.000Z', notes: 'Gate code 1234' });
+      expect(second).toMatchObject({ isCompleted: false, notes: 'Old note' });
+    });
+
+    it('takes the navigator’s progress, including an undone skip', () => {
+      const skipped = { ...stored.waypoints[1], isCompleted: true, actualArrival: '2026-12-24T08:05:00.000Z' };
+      const afterSkip = mergeRouteUpdate(stored, { status: 'active', waypoints: [stored.waypoints[0], skipped] }, 'r1', now);
+      expect((afterSkip.waypoints as Array<Record<string, unknown>>)[1]).toMatchObject({ isCompleted: true });
+
+      const undone = { ...skipped, isCompleted: false, actualArrival: undefined };
+      const afterUndo = mergeRouteUpdate(afterSkip, { status: 'active', waypoints: [stored.waypoints[0], undone] }, 'r1', now);
+      expect((afterUndo.waypoints as Array<Record<string, unknown>>)[1]).toMatchObject({ isCompleted: false });
+    });
+
+    it('still takes stop edits on a route that is not live', () => {
+      const published = { ...stored, status: 'published' };
+      const result = mergeRouteUpdate(
+        published,
+        { status: 'published', waypoints: [{ ...stored.waypoints[0], notes: 'New gate code' }, stored.waypoints[1]] },
+        'r1',
+        now,
+      );
+      expect((result.waypoints as Array<Record<string, unknown>>)[0].notes).toBe('New gate code');
+    });
+  });
 });
 
 describe('aggregatePinCells', () => {

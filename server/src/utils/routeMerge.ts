@@ -41,6 +41,35 @@ export function mergeRouteUpdate(
       if (countCompleted(stored.waypoints) > countCompleted(merged.waypoints)) merged.waypoints = stored.waypoints;
     }
   }
+  // A live run's stop details belong to the table. The navigator saves a
+  // snapshot of the whole route after each stop, so its stop notes, names and
+  // addresses can be older than an edit made during the run. Only its progress
+  // fields are taken from the request.
+  if (
+    stored?.status === 'active' &&
+    merged.status === 'active' &&
+    Array.isArray(stored.waypoints) &&
+    Array.isArray(incoming.waypoints)
+  ) {
+    merged.waypoints = mergeLiveWaypoints(stored.waypoints, incoming.waypoints);
+  }
+
   if (merged.status !== 'completed' && merged.status !== 'archived') merged.endedEarly = false;
   return merged;
+}
+
+/** Stop details from storage; progress (done, arrival times) from the request. */
+function mergeLiveWaypoints(stored: unknown[], incoming: unknown[]): unknown[] {
+  type Stop = Record<string, unknown>;
+  const storedById = new Map(stored.map((wp) => [(wp as Stop)?.id, wp as Stop]));
+  return incoming.map((entry) => {
+    const wp = entry as Stop;
+    const current = storedById.get(wp?.id);
+    if (!current) return wp;
+    const progress: Stop = {};
+    for (const field of ['isCompleted', 'actualArrival', 'estimatedArrival']) {
+      if (field in wp) progress[field] = wp[field];
+    }
+    return { ...current, ...progress };
+  });
 }
