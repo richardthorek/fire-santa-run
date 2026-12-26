@@ -5,7 +5,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Route } from '../types';
 
@@ -67,10 +67,30 @@ beforeEach(() => {
 });
 
 describe('ending a run from the navigator', () => {
+  it('keeps the run live after the last stop until the driver chooses to stop', async () => {
+    const { onExit } = open(route);
+    await act(async () => { await h.navOptions!.onRouteComplete(0, route); });
+
+    expect(screen.getByRole('dialog', { name: 'Driving finished' })).toBeTruthy();
+    expect(h.saveRoute).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it('stop in an hour leaves the navigator and keeps the run live until then', async () => {
+    const { onExit } = open(route);
+    await act(async () => { await h.navOptions!.onRouteComplete(0, route); });
+    fireEvent.click(screen.getByRole('button', { name: 'Show run ended in 1 hour' }));
+
+    expect(h.broadcastRunStatus).toHaveBeenLastCalledWith('active', undefined, expect.any(String));
+    expect(h.saveRoute).not.toHaveBeenCalled();
+    expect(onExit).toHaveBeenCalled();
+  });
+
   it('tells viewers, then queues the finished run when the save fails', async () => {
     h.saveRoute.mockRejectedValue(new Error('no signal'));
     const { onComplete } = open(route);
     await act(async () => { await h.navOptions!.onRouteComplete(1, route); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show run ended now' })); });
 
     expect(h.broadcastRunCompleted.mock.invocationCallOrder[0]).toBeLessThan(h.saveRoute.mock.invocationCallOrder[0]);
     expect(h.enqueueAction).toHaveBeenCalledWith({

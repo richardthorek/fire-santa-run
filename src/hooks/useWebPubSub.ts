@@ -50,6 +50,8 @@ interface WebPubSubConnectionState {
   runStatus: RunStatus | null;
   /** Optional operator note attached to the current run status. */
   runStatusMessage: string | null;
+  /** When the live run is due to end (ISO), while it is live. */
+  runEndsAt: string | null;
 }
 
 interface UseWebPubSubOptions {
@@ -88,10 +90,17 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
     viewerPins: null,
     runStatus: null,
     runStatusMessage: null,
+    runEndsAt: null,
   });
 
   const applyRunStatus = useCallback((msg: RunStatusMessage) => {
-    setState(prev => ({ ...prev, runStatus: msg.status, runStatusMessage: msg.message ?? null }));
+    const ended = msg.status === 'completed' || msg.status === 'aborted';
+    setState(prev => ({
+      ...prev,
+      runStatus: msg.status,
+      runStatusMessage: msg.message ?? null,
+      runEndsAt: ended ? null : (msg.endsAt ?? prev.runEndsAt),
+    }));
   }, []);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -427,7 +436,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
       broadcastChannelRef.current = null;
     }
 
-    setState({ isConnected: false, isConnecting: false, connectionStatus: 'connecting', error: null, viewerCount: null, viewerPins: null, runStatus: null, runStatusMessage: null });
+    setState({ isConnected: false, isConnecting: false, connectionStatus: 'connecting', error: null, viewerCount: null, viewerPins: null, runStatus: null, runStatusMessage: null, runEndsAt: null });
   }, [logViewerLeave]);
 
   /**
@@ -480,12 +489,12 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
    * Set the live run status (broadcaster only): paused / aborted / resumed
    * (active) / completed. Fans out to every viewer via the hub.
    */
-  const sendRunStatus = useCallback(async (status: RunStatus, message?: string, timestamp?: number): Promise<BroadcastSendResult> => {
+  const sendRunStatus = useCallback(async (status: RunStatus, message?: string, timestamp?: number, endsAt?: string): Promise<BroadcastSendResult> => {
     if (role !== 'broadcaster') {
       console.warn('[WebPubSub] Only broadcasters can set run status');
       return { ok: false };
     }
-    const payload: RunStatusMessage = { type: 'run-status', routeId, status, message, timestamp: timestamp ?? Date.now() };
+    const payload: RunStatusMessage = { type: 'run-status', routeId, status, message, endsAt, timestamp: timestamp ?? Date.now() };
     try {
       if (isDevMode) {
         broadcastChannelRef.current?.postMessage(payload);
@@ -495,7 +504,7 @@ export function useWebPubSub({ routeId, role = 'viewer', onLocationUpdate, onRou
         const response = await fetch(`${API_BASE_URL}/broadcast/status`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...(await getApiAuthHeaders()) },
-          body: JSON.stringify({ routeId, status, message, timestamp }),
+          body: JSON.stringify({ routeId, status, message, timestamp, endsAt }),
         });
         if (!response.ok) {
           console.error(`[WebPubSub] Failed to set run status: ${response.statusText}`);

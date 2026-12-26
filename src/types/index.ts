@@ -206,6 +206,8 @@ export interface RunStatusMessage {
   status: RunStatus;
   /** Optional short human message shown to viewers (e.g. an emergency note). */
   message?: string;
+  /** When a live run is due to end (ISO time), set by "Stop in X hours" or "Extend". */
+  endsAt?: string;
   timestamp: number;
 }
 

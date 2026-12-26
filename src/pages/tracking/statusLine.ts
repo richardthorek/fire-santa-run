@@ -51,6 +51,8 @@ export interface StatusLineInput {
   routeStatus: RouteStatus;
   runStatus: RunStatus | null;
   runStatusMessage: string | null;
+  /** Clock time the live run is due to end, e.g. "9:30 pm", when it is set. */
+  endClock?: string | null;
   /** A live position has arrived. */
   hasLocation: boolean;
   street?: string | null;
@@ -89,7 +91,7 @@ function join(...parts: (string | null | undefined | false)[]): string {
 
 export function describeStatusLine(input: StatusLineInput): StatusLine {
   const {
-    routeStatus, runStatus, runStatusMessage, hasLocation, street, suburb, distanceToNext,
+    routeStatus, runStatus, runStatusMessage, endClock, hasLocation, street, suburb, distanceToNext,
     nextStopEta, completedStops, totalStops, countdownComplete, minutesRunLate, startClock,
     isSignalStale, staleMinutes, isReconnecting, viewerCount,
   } = input;
@@ -146,7 +148,8 @@ export function describeStatusLine(input: StatusLineInput): StatusLine {
         showCountdown: false,
       };
     }
-    return { tone: 'live', state: 'live', title: join('Live now', progress), detail: join(where, next, watching), showCountdown: false };
+    const until = endClock ? `live until ${endClock}` : null;
+    return { tone: 'live', state: 'live', title: join('Live now', progress), detail: join(where, next, until, watching), showCountdown: false };
   }
 
   // Before the first fix, reconnecting leads the second line in every state.

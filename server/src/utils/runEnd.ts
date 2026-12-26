@@ -57,13 +57,13 @@ export function runDeadline(
 }
 
 export type SetEndsAtResult =
-  | { ok: true; endsAt: string }
-  | { ok: false; reason: 'not-active' | 'past-cutoff' | 'in-past' };
+  | { ok: true; endsAt: string; clamped: boolean }
+  | { ok: false; reason: 'not-active' | 'in-past' };
 
 /**
- * Store a new end for a live run. Clamped to the run's midnight cutoff; a
- * request past it is refused rather than silently shortened, so the navigator
- * can say so. Uses the stored version so a concurrent save can't lose it.
+ * Store a new end for a live run, clamped to the run's midnight cutoff. The
+ * result says whether it was clamped, so the navigator can show it. Uses the
+ * stored version so a concurrent save can't lose it.
  */
 export async function setRunEndsAt(
   brigadeId: string,
@@ -80,17 +80,17 @@ export async function setRunEndsAt(
     if (entity.status !== 'active') return { ok: false, reason: 'not-active' };
     const row = entity as unknown as Record<string, unknown>;
     const cutoff = runDeadline({ ...row, endsAt: undefined });
-    if (cutoff === null) return { ok: false, reason: 'past-cutoff' };
-    if (requestedMs > cutoff) return { ok: false, reason: 'past-cutoff' };
+    if (cutoff === null) return { ok: false, reason: 'not-active' };
+    const clampedMs = Math.min(requestedMs, cutoff);
 
-    const endsAt = new Date(requestedMs).toISOString();
+    const endsAt = new Date(clampedMs).toISOString();
     try {
       await client.updateEntity(
         { partitionKey: brigadeId, rowKey: routeId, endsAt, updatedAt: new Date(now).toISOString() },
         'Merge',
         { etag: entity.etag },
       );
-      return { ok: true, endsAt };
+      return { ok: true, endsAt, clamped: clampedMs < requestedMs };
     } catch (err: unknown) {
       if ((err as { statusCode?: number }).statusCode !== 412 || attempt >= MAX_ATTEMPTS) throw err;
     }

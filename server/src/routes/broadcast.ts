@@ -327,11 +327,9 @@ broadcastRouter.post('/broadcast/status', async (c) => {
     if (body.endsAt !== undefined) {
       const result = await setRunEndsAt(ownerCheck.brigadeId, body.routeId, String(body.endsAt), Date.now());
       if (!result.ok) {
-        const message = result.reason === 'past-cutoff'
-          ? 'This run ends at midnight, so it can\'t run any later.'
-          : result.reason === 'not-active'
-            ? 'This run is not live, so its end can\'t change.'
-            : 'The new end time must be in the future.';
+        const message = result.reason === 'not-active'
+          ? 'This run is not live, so its end can\'t change.'
+          : 'The new end time must be in the future.';
         return c.json({ error: 'End not changed', reason: result.reason, message }, 409);
       }
       endsAt = result.endsAt;

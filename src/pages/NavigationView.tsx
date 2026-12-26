@@ -15,6 +15,7 @@ import { NavigationMap } from '../components/NavigationMap';
 import { NavigationPanel } from '../components/NavigationPanel';
 import { NavigationMenu } from '../components/NavigationMenu';
 import { NavigationStopList } from '../components/NavigationStopList';
+import { StopPrompt } from '../components/StopPrompt';
 import { NAV } from '../components/navigatorTheme';
 import { BroadcastHealthBanner } from '../components/BroadcastHealthBanner';
 import { enqueueAction } from '../storage/syncQueue';
@@ -23,6 +24,10 @@ import { clearStoredToken } from '../auth/suiteAuth';
 import { stopDisplayName, type NavigationLegStatus } from '../utils/navigation';
 import { getNavigatorLayout, navCameraPadding } from '../utils/navigatorLayout';
 import { COLORS, TOUCH_TARGET, Z_INDEX } from '../utils/constants';
+
+const HOUR_MS = 60 * 60_000;
+/** A run with no answer to the stop prompt ends this long after the last stop. */
+const DEFAULT_STOP_AFTER_MS = 2 * HOUR_MS;
 import type { Route } from '../types';
 import type { RerouteUpdate } from '../hooks/useNavigation';
 
@@ -123,6 +128,10 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   // Filled in below once useLocationBroadcast has run; useNavigation's
   // onRouteComplete callback fires long after both hooks are initialised.
   const broadcastRunCompletedRef = useRef<() => void>(() => {});
+  // Once every stop is done the run stays live until the driver chooses how it
+  // stops. The final save is held here until then.
+  const [stopPromptOpen, setStopPromptOpen] = useState(false);
+  const finishDataRef = useRef<{ rerouteCount: number; finalRoute: Route } | null>(null);
 
   const {
     navigationState,
@@ -138,30 +147,11 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   } = useNavigation({
     route,
     onRerouted: (update) => handleReroutedRef.current(update),
-    onRouteComplete: async (finalRerouteCount, finalRoute) => {
-      // Mark route as completed, saving the reroute count for summary display.
-      // `finalRoute` (passed by the hook) already includes the very last
-      // waypoint's completion — reading `updatedRoute` here would still be
-      // the pre-completion snapshot from this render's closure.
-      const now = Date.now(); // Capture timestamp once
-      const completedRoute = {
-        ...finalRoute,
-        startedAt: runMetaRef.current.startedAt,
-        status: 'completed' as const,
-        completedAt: new Date().toISOString(),
-        rerouteCount: finalRerouteCount,
-        actualDuration: runMetaRef.current.startedAt
-          ? Math.floor((now - new Date(runMetaRef.current.startedAt).getTime()) / 1000)
-          : undefined,
-      };
-      // Tell open tracking pages the run is done so they flip to the
-      // thank-you state live. Sent before the save, which may be slow or fail.
-      broadcastRunCompletedRef.current();
-      await saveEndedRun(completedRoute);
-
-      if (onComplete) {
-        onComplete();
-      }
+    onRouteComplete: (finalRerouteCount, finalRoute) => {
+      // All stops are done, but the run stays live: the driver chooses when it
+      // stops (see StopPrompt). The final save happens in finishRunNow.
+      finishDataRef.current = { rerouteCount: finalRerouteCount, finalRoute };
+      setStopPromptOpen(true);
     },
     onWaypointComplete: (_waypoint, waypoints) => {
       // Persist every completion as it happens (isCompleted + actualArrival),
@@ -286,6 +276,64 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
   useEffect(() => {
     handleReroutedRef.current = handleRerouted;
   }, [handleRerouted]);
+
+  // Driver's choice after the last stop. The default end (2 hours) is sent as
+  // soon as the prompt opens, so a driver who never answers still gets a stop.
+  const promptSentRef = useRef(false);
+  const promptEndsAtRef = useRef<number>(0);
+  useEffect(() => {
+    if (!stopPromptOpen || promptSentRef.current) return;
+    promptSentRef.current = true;
+    promptEndsAtRef.current = Date.now() + DEFAULT_STOP_AFTER_MS;
+    broadcastRunStatus('active', undefined, new Date(promptEndsAtRef.current).toISOString());
+  }, [stopPromptOpen, broadcastRunStatus]);
+
+  const finishRunNow = useCallback(async () => {
+    const data = finishDataRef.current;
+    setStopPromptOpen(false);
+    if (!data) return;
+    // Mark route as completed, saving the reroute count for summary display.
+    // `finalRoute` already includes the very last waypoint's completion.
+    const now = Date.now();
+    const completedRoute = {
+      ...data.finalRoute,
+      startedAt: runMetaRef.current.startedAt,
+      status: 'completed' as const,
+      completedAt: new Date().toISOString(),
+      rerouteCount: data.rerouteCount,
+      actualDuration: runMetaRef.current.startedAt
+        ? Math.floor((now - new Date(runMetaRef.current.startedAt).getTime()) / 1000)
+        : undefined,
+    };
+    // Tell open tracking pages the run is done so they flip to the
+    // thank-you state live. Sent before the save, which may be slow or fail.
+    broadcastRunCompletedRef.current();
+    await saveEndedRun(completedRoute);
+    if (onComplete) {
+      onComplete();
+    }
+  }, [saveEndedRun, onComplete]);
+
+  // Stop in X hours: the run stays live at its last stop until then, and the
+  // driver can leave the navigator.
+  const stopInHours = useCallback((hours: number) => {
+    setStopPromptOpen(false);
+    promptEndsAtRef.current = Date.now() + hours * HOUR_MS;
+    broadcastRunStatus('active', undefined, new Date(promptEndsAtRef.current).toISOString());
+    if (onExit) {
+      onExit();
+    } else {
+      window.history.back();
+    }
+  }, [broadcastRunStatus, onExit]);
+
+  // Extend: one more hour from the current end (or now, if that has passed).
+  // The server clamps it to midnight.
+  const extendRun = useCallback(() => {
+    const base = Math.max(Date.now(), promptEndsAtRef.current);
+    promptEndsAtRef.current = base + HOUR_MS;
+    broadcastRunStatus('active', undefined, new Date(promptEndsAtRef.current).toISOString());
+  }, [broadcastRunStatus]);
 
   const handleEmergencyStop = useCallback(() => {
     broadcastRunStatus('aborted', 'Santa has been called away to help. We’ll share a new time as soon as we can.');
@@ -588,6 +636,12 @@ export function NavigationView({ route, onComplete, onExit }: NavigationViewProp
             onEndRun={handleEmergencyStop}
             onClose={closeMenu}
           />
+        </div>
+      )}
+
+      {stopPromptOpen && (
+        <div style={{ ...overlayStyles.bottom, maxHeight: `${layout.panelMaxHeight}px` }}>
+          <StopPrompt onStopNow={finishRunNow} onStopIn={stopInHours} onExtend={extendRun} />
         </div>
       )}
 
